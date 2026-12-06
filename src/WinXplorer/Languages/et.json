@@ -593,5 +593,21 @@
  "CopyShortPath": "Kopeeri lühike tee (%TEMP%…)",
  "ScanAv": "Skanni viirusetõrjega",
  "ScanDefender": "Skanni Microsoft Defenderiga",
- "GroupByDateTip": "Rühmitab üksikasjad ja väikesed ikoonid (suuremad ikoonid jäävad rühmitamata)."
+ "GroupByDateTip": "Rühmitab üksikasjad ja väikesed ikoonid (suuremad ikoonid jäävad rühmitamata).",
+ "RunInTerminal": "Käivita terminalis",
+ "RunInTerminalAdmin": "Käivita terminalis administraatorina",
+ "OpenTerminalAdmin": "Ava terminal siin administraatorina",
+ "DriveAccessTitle": "Ketas {0}",
+ "DriveAccessAsk": "Ketta {0} juurkaustas lubab Windows sinu kontol luua kaustu, aga mitte faile – faile tohib sinna panna ainult administraator (tavaline kettal, kus kunagi oli Windows või mille valmistas ette Windowsi installija). Seepärast küsitakse luba iga kord.\n\nSeda saab parandada üks kord: Windows küsib ühe korra administraatori luba ja sisselogitud kasutajad saavad kettal {0}\\ samad õigused, mis sinu teistel ketastel juba on. Kaustade sees ei muutu midagi.",
+ "DriveAccessFix": "Paranda jäädavalt",
+ "DriveAccessOnce": "Ainult seekord",
+ "DriveAccessDone": "Ketas {0}: juurkausta saab nüüd faile luua ilma loa küsimiseta",
+ "DriveAccessFailed": "Ketas {0}: õigusi ei õnnestunud muuta",
+ "RenNumbered": "Üks nimi numbritega:",
+ "RenNumberedTip": "Kõik valitud üksused saavad sama nime koos numbriga, kuvatud järjekorras (01_nimi, 02_nimi…). Eemalda linnuke – sinu muudetud nimed tulevad tagasi.",
+ "RenNumberName": "Nimi kõigile",
+ "RenNumberFrom": "alates",
+ "RenNameWord": "nimi",
+ "RenWrap": "Murra pikad nimed",
+ "RenWrapTip": "Aknasse mittemahtuvad nimed jätkuvad järgmisel real taandega."
 }

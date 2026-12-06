@@ -593,5 +593,21 @@
  "CopyShortPath": "Kopiera kort sökväg (%TEMP%…)",
  "ScanAv": "Skanna med antivirus",
  "ScanDefender": "Genomsök med Microsoft Defender",
- "GroupByDateTip": "Grupperar Detaljer och Små ikoner (större ikoner grupperas inte)."
+ "GroupByDateTip": "Grupperar Detaljer och Små ikoner (större ikoner grupperas inte).",
+ "RunInTerminal": "Kör i terminal",
+ "RunInTerminalAdmin": "Kör i terminal som administratör",
+ "OpenTerminalAdmin": "Öppna terminal här som administratör",
+ "DriveAccessTitle": "Enhet {0}",
+ "DriveAccessAsk": "I roten på enhet {0} låter Windows ditt konto skapa mappar men inte filer – bara en administratör får lägga filer där (vanligt på en enhet som en gång hade Windows eller som förbereddes av Windows-installationen). Därför frågas det om lov varje gång.\n\nDet kan åtgärdas en gång: Windows ber om administratörsbehörighet en enda gång, och inloggade användare får samma rättigheter i {0}\\ som dina andra enheter redan har. Inget inuti mapparna ändras.",
+ "DriveAccessFix": "Åtgärda för gott",
+ "DriveAccessOnce": "Bara den här gången",
+ "DriveAccessDone": "Enhet {0}: filer kan nu skapas i roten utan frågor om behörighet",
+ "DriveAccessFailed": "Enhet {0}: behörigheterna kunde inte ändras",
+ "RenNumbered": "Ett namn, numrerat:",
+ "RenNumberedTip": "Alla markerade objekt får samma namn med ett nummer, i den visade ordningen (01_namn, 02_namn…). Avmarkera – dina redigerade namn kommer tillbaka.",
+ "RenNumberName": "Namn för alla",
+ "RenNumberFrom": "från",
+ "RenNameWord": "namn",
+ "RenWrap": "Radbryt långa namn",
+ "RenWrapTip": "Namn som inte får plats i fönstret fortsätter indraget på nästa rad."
 }

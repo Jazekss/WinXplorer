@@ -34,6 +34,8 @@ namespace WinXplorer.Services
             new("openNewWindow", "OpenNewWindow", "", MenuScope.Item),
             new("openInExplorer", "OpenInExplorer", "", MenuScope.Both),
             new("runAsAdmin", "RunAsAdmin", "", MenuScope.Item),
+            new("runInTerminal", "RunInTerminal", "\uE756", MenuScope.Item),
+            new("runInTerminalAdmin", "RunInTerminalAdmin", "\uEA18", MenuScope.Item),
             new("mount", "Mount", "", MenuScope.Item),
             new("cut", "Cut", "", MenuScope.Item),
             new("copy", "Copy", "", MenuScope.Item),
@@ -54,6 +56,7 @@ namespace WinXplorer.Services
             new("selectAll", "SelectAll", "", MenuScope.Background),
             new("pinSidebar", "PinToSidebar", "", MenuScope.Both),
             new("terminal", "OpenTerminalHere", "", MenuScope.Both),
+            new("terminalAdmin", "OpenTerminalAdmin", "\uEA18", MenuScope.Both),
             new("sortBy", "Sort", "", MenuScope.Background),
             new("view", "View", "", MenuScope.Background),
             new("refresh", "Refresh", "", MenuScope.Background),
@@ -103,9 +106,9 @@ namespace WinXplorer.Services
         private static List<MenuEntry> Make(params string[] ids) => ids.Select(i => new MenuEntry { Id = i, Enabled = true }).ToList();
 
         public static List<MenuEntry> DefaultItemMenu() => Make(
-            "open", "openNewTab", "openOtherPane", "openWith", "mount", "runAsAdmin", "quickView", "openLocation", "openTarget", Separator,
+            "open", "openNewTab", "openOtherPane", "openWith", "mount", "runAsAdmin", "runInTerminal", "runInTerminalAdmin", "quickView", "openLocation", "openTarget", Separator,
             "cut", "copy", "paste", "rename", "delete", Separator,
-            "compressZip", "extractHere", "scanAv", "copyPath", "copyShortPath", "shortcutDesktop", "pinStart", "pinTaskbar", "pinSidebar", "terminal", Separator,
+            "compressZip", "extractHere", "scanAv", "copyPath", "copyShortPath", "shortcutDesktop", "pinStart", "pinTaskbar", "pinSidebar", "terminal", "terminalAdmin", Separator,
             "properties", "windowsMenu");
 
         public static List<MenuEntry> DefaultAltMenu() => Make(
@@ -221,7 +224,7 @@ namespace WinXplorer.Services
             "view", "sortBy", "refresh", Separator,
             "paste", "undo", Separator,
             "newFile", "newFolder", Separator,
-            "terminal", "copyPath", "pinSidebar", Separator,
+            "terminal", "terminalAdmin", "copyPath", "pinSidebar", Separator,
             "properties", "windowsMenu");
 
         /// <summary>Makes sure both menus exist in settings, and adds commands introduced by newer versions (disabled).</summary>
@@ -276,6 +279,27 @@ namespace WinXplorer.Services
                 var b = s.BackgroundMenu;
                 if (b != null && !b.Any(e => e.Id == "copyShortPath")) { int i = b.FindIndex(e => e.Id == "copyPath"); if (i >= 0) b.Insert(i + 1, new MenuEntry { Id = "copyShortPath" }); }
                 s.MenuVersion = 4;
+            }
+            if (s.MenuVersion < 5)
+            {
+                // v5: scripts in a terminal (also as administrator), terminal here as administrator
+                foreach (var l in new[] { s.ItemMenu, s.AltMenu, s.BackgroundMenu }.Concat(s.TypeMenus?.Values ?? Enumerable.Empty<List<MenuEntry>>()))
+                {
+                    if (l == null) continue;
+                    void After(string anchor, string id)
+                    {
+                        if (l.Any(e => e.Id == id)) return;
+                        int i = l.FindIndex(e => e.Id == anchor);
+                        if (i >= 0) l.Insert(i + 1, new MenuEntry { Id = id });
+                    }
+                    if (l != s.BackgroundMenu)
+                    {
+                        After("runAsAdmin", "runInTerminal");
+                        After("runInTerminal", "runInTerminalAdmin");
+                    }
+                    After("terminal", "terminalAdmin");
+                }
+                s.MenuVersion = 5;
             }
         }
 

@@ -102,6 +102,8 @@ namespace WinXplorer.Models
         /// <summary>Folders, drives and Win+E open in WinXplorer instead of Windows Explorer (off by default).</summary>
         public bool DefaultFileManager { get; set; }
         public bool ConfirmDelete { get; set; } = true;
+        /// <summary>Renaming many: long names wrap onto the next line (indented) instead of running off the window.</summary>
+        public bool RenameWrap { get; set; } = true;
         /// <summary>Count every folder's size for the size column (background, more disk activity).</summary>
         public bool ShowFolderSizes { get; set; }
         /// <summary>Address bar + search right under the tabs (one for the active pane, like Windows Explorer) instead of one per pane.</summary>

@@ -43,9 +43,9 @@
                     </Grid.ColumnDefinitions>
                     <Image x:Name="icon" Width="16" Height="16" Source="{Binding Active.Path, Converter={StaticResource PathIcon}}" Margin="0,0,8,0"/>
                     <TextBlock x:Name="glyph" Text="&#xE7F4;" Style="{StaticResource Glyph}" FontSize="14" Margin="0,0,8,0" Visibility="{Binding Active.IsThisPC, Converter={StaticResource BoolToVis}}"/>
-                    <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                    <Button x:Name="close" Grid.Column="2" Style="{StaticResource IconBtn}" MinWidth="24" MinHeight="24" Padding="4" Click="CloseTab_Click" ToolTip="{v:T CloseTab}">
-                        <TextBlock Text="&#xE711;" Style="{StaticResource Glyph}" FontSize="10"/>
+                    <TextBlock x:Name="title" Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource FgDimBrush}"/>
+                    <Button x:Name="close" Grid.Column="2" Style="{StaticResource IconBtn}" MinWidth="28" MinHeight="28" Padding="4" Click="CloseTab_Click" ToolTip="{v:T CloseTab}">
+                        <TextBlock Text="&#xE711;" Style="{StaticResource Glyph}" FontSize="12.5"/>
                     </Button>
                 </Grid>
             </Border>
@@ -55,6 +55,7 @@
                 </Trigger>
                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
                     <Setter TargetName="bd" Property="Background" Value="{DynamicResource TabActiveBrush}"/>
+                    <Setter TargetName="title" Property="Foreground" Value="{DynamicResource FgBrush}"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsSettings}" Value="True">
                     <Setter TargetName="glyph" Property="Text" Value="&#xE713;"/>

@@ -725,5 +725,21 @@
  "CopyShortPath": "Copy short path (%TEMP%…)",
  "ScanAv": "Scan with antivirus",
  "ScanDefender": "Scan with Microsoft Defender",
- "GroupByDateTip": "Groups Details and Small icons (larger icons stay ungrouped)."
+ "GroupByDateTip": "Groups Details and Small icons (larger icons stay ungrouped).",
+ "RunInTerminal": "Run in terminal",
+ "RunInTerminalAdmin": "Run in terminal as administrator",
+ "OpenTerminalAdmin": "Open terminal here as administrator",
+ "DriveAccessTitle": "Drive {0}",
+ "DriveAccessAsk": "In the root of drive {0}, Windows lets your account make folders but not files – only an administrator may put files there (usual for a drive that once held Windows or was prepared by the Windows installer). That's why permission is asked every time.\n\nThis can be fixed once: Windows asks for administrator permission one time, and signed-in users get the same rights in {0}\\ that your other drives already have. Nothing inside the folders changes.",
+ "DriveAccessFix": "Fix it for good",
+ "DriveAccessOnce": "Only this time",
+ "DriveAccessDone": "Drive {0}: files can now be made in its root without permission prompts",
+ "DriveAccessFailed": "Drive {0}: the permissions couldn't be changed",
+ "RenNumbered": "One name, numbered:",
+ "RenNumberedTip": "Every selected item gets the same name with a number, in the order shown (01_name, 02_name…). Untick to get your edited names back.",
+ "RenNumberName": "Name for all of them",
+ "RenNumberFrom": "from",
+ "RenNameWord": "name",
+ "RenWrap": "Wrap long names",
+ "RenWrapTip": "Names too long for the window continue on the next line, indented."
 }

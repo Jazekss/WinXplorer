@@ -61,7 +61,7 @@ namespace WinXplorer.Services
             void B(string key, string light, string dark) => r[key] = Freeze(new SolidColorBrush(Parse(IsDark ? dark : light)));
 
             // Surfaces (modelled after the Windows 11 File Explorer)
-            B("ChromeBrush", "#EEF1F5", "#1C1C1C");
+            B("ChromeBrush", "#DCE2EA", "#1C1C1C");
             B("TabActiveBrush", "#F9F9F9", "#2B2B2B");
             B("BarBrush", "#F9F9F9", "#2B2B2B");
             B("ContentBrush", "#FFFFFF", "#191919");

@@ -439,9 +439,12 @@ namespace WinXplorer.Views
             var sel = _vm.Selected.Where(i => !i.IsDrive).ToList();
             if (sel.Count > 1)
             {
+                var chosen = new HashSet<FileItem>(sel);
+                var shown = Current?.Items.OfType<FileItem>().Where(chosen.Contains).ToList();
+                if (shown != null && shown.Count == sel.Count) sel = shown;
                 // several items: edit all names like text
                 var done = MultiRenameWindow.Show(Window.GetWindow(this), sel);
-                if (done != null && done.Count > 0) _vm.ReloadAndSelect(done[0].to);
+                if (done != null && done.Count > 0) _vm.ReloadAndSelect(done.Select(d => d.to).ToList());
                 FocusList();
                 return;
             }
@@ -960,6 +963,8 @@ namespace WinXplorer.Views
             if (target == null || files == null || files.Any(f => string.Equals(f.TrimEnd('\\'), target.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)))
             { e.Effects = DragDropEffects.None; return; }
             e.Effects = DropEffectFor(e, target);
+            // let go where the drag started: nothing happens (Ctrl still makes copies, like Explorer)
+            if (e.Effects == DragDropEffects.Move && FileOps.AllIn(files, target)) { e.Effects = DragDropEffects.None; return; }
             if (container != null)
             {
                 _dropContainer = container;
@@ -975,6 +980,8 @@ namespace WinXplorer.Views
             if (target == null || e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
             var eff = DropEffectFor(e, target);
             if (eff == DragDropEffects.Link) { FileOps.CreateShortcuts(files, target); return; }
+            // changed one's mind and let go in the same folder: nothing to do, the selection stays
+            if (eff == DragDropEffects.Move && FileOps.AllIn(files, target)) return;
             // dropped into the folder on screen: what arrived stays selected, so it's easy to see
             var here = _vm.Path;
             FileOps.CopyOrMove(files, target, eff == DragDropEffects.Move, arrived =>

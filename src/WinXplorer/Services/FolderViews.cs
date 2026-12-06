@@ -133,7 +133,9 @@ namespace WinXplorer.Services
                 catch (Exception ex) when (ShellFileOp.IsDenied(ex))
                 {
                     // e.g. a drive's root: Windows asks for permission (a new file only – an existing one stays)
-                    if (File.Exists(file) || !ShellFileOp.NewFile(file, s => s.Write(bytes))) return ex.Message;
+                    if (File.Exists(file)) return ex.Message;
+                    if (DriveAccess.OfferFix(Path.GetDirectoryName(file))) try { File.WriteAllBytes(file, bytes); return null; } catch { }
+                    if (!ShellFileOp.NewFile(file, s => s.Write(bytes))) return ex.Message;
                 }
                 return null;
             }

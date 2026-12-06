@@ -69,6 +69,15 @@ namespace WinXplorer.Views
                 }
                 if (one != null && !one.IsDirectory)
                     custom.Add(new(Loc.T("QuickView"), () => main.ShowViewer(_vm, one)));
+                if (one != null && !one.IsDirectory && !_vm.InArchive && FileOps.IsScript(one.FullPath))
+                {
+                    custom.Add(new(Loc.T("RunInTerminal"), () => FileOps.RunScript(one.FullPath, false)));
+                    custom.Add(new(Loc.T("RunInTerminalAdmin"), () => FileOps.RunScript(one.FullPath, true)));
+                }
+                if (one != null && !_vm.InArchive && one.Extension == ".ps1")
+                    custom.Add(new(Loc.T("RunAsAdmin"), () => FileOps.RunAsAdmin(one.FullPath)));
+                if (one != null && one.IsDirectory)
+                    custom.Add(new(Loc.T("OpenTerminalAdmin"), () => FileOps.OpenTerminal(one.FullPath, true)));
                 if (_vm.IsRecursiveSearch && one != null)
                     custom.Add(new(Loc.T("OpenLocation"), () => _vm.Navigate(one.FullPath)));
                 custom.Add(new(Loc.T("CopyPath"), () => FileOps.SetClipboardText(string.Join(Environment.NewLine, group.Select(g => g.FullPath)))));
@@ -82,10 +91,32 @@ namespace WinXplorer.Views
                 custom.Add(new(Loc.T("NewFolder"), () => _vm.NewFolder()));
                 if (FileOps.CanPaste()) custom.Add(new(Loc.T("Paste"), () => FileOps.Paste(path)));
                 custom.Add(new(Loc.T("OpenTerminalHere"), () => FileOps.OpenTerminal(path)));
+                custom.Add(new(Loc.T("OpenTerminalAdmin"), () => FileOps.OpenTerminal(path, true)));
                 custom.Add(new(Loc.T("CopyPath"), () => FileOps.SetClipboardText(path)));
                 custom.Add(new(Loc.T("PinToSidebar"), () => main.PinToSidebar(path)));
                 ShellContextMenu.Show(hwnd, null, path, custom, verb => InterceptVerb(verb, null), x, y, extended);
             }
+        }
+
+        /// <summary>
+        /// Programs and scripts always get "Run as administrator" (and scripts "Run in terminal") – also in menus
+        /// made before these existed or built in the menu builder. Left out only where the user removed / hid them.
+        /// </summary>
+        private void InjectRunItems(List<MenuEntry> layout, List<FileItem> group)
+        {
+            if (group is not { Count: 1 } || group[0].IsDirectory || _vm.InArchive) return;
+            var f = group[0];
+            int at = layout.FindIndex(e => e.Id == "open" && e.Enabled);
+            if (at < 0) at = layout.FindIndex(e => e.Id == "openWith" && e.Enabled);
+            int pos = at + 1;   // right below "Open" (top of the menu when there's none)
+            void Put(string id)
+            {
+                int i = layout.FindIndex(e => e.Id == id);
+                if (i >= 0) { if (layout[i].Enabled) pos = i + 1; return; }
+                layout.Insert(pos++, new MenuEntry { Id = id });
+            }
+            if (FileOps.CanRunAsAdmin(f.Extension)) Put("runAsAdmin");
+            if (FileOps.IsScript(f.FullPath)) { Put("runInTerminal"); Put("runInTerminalAdmin"); }
         }
 
         private bool InterceptVerb(string verb, List<FileItem> items)
@@ -143,6 +174,7 @@ namespace WinXplorer.Views
                     layout.Insert(at + 1, new MenuEntry { Id = AutoApps });
                 }
             }
+            InjectRunItems(layout, group);
             var entries = layout.Where(e => e.Enabled).ToList();
             var paths = group?.Select(g => g.FullPath).ToArray();
             var one = group?.Count == 1 ? group[0] : null;
@@ -252,8 +284,12 @@ namespace WinXplorer.Views
                             else if (hasFiles) FileOps.ShowInExplorer(paths[0]);
                             else FileOps.OpenInExplorer(_vm.Path);
                         })); break;
-                    case "runAsAdmin" when one != null && !_vm.InArchive && one.Extension is ".exe" or ".msi" or ".bat" or ".cmd" or ".com" or ".lnk":
+                    case "runAsAdmin" when one != null && !one.IsDirectory && !_vm.InArchive && FileOps.CanRunAsAdmin(one.Extension):
                         Add(M(() => FileOps.RunAsAdmin(one.FullPath))); break;
+                    case "runInTerminal" when one != null && !one.IsDirectory && !_vm.InArchive && FileOps.IsScript(one.FullPath):
+                        Add(M(() => FileOps.RunScript(one.FullPath, false))); break;
+                    case "runInTerminalAdmin" when one != null && !one.IsDirectory && !_vm.InArchive && FileOps.IsScript(one.FullPath):
+                        Add(M(() => FileOps.RunScript(one.FullPath, true))); break;
                     case "mount" when one != null && !one.IsDirectory && !_vm.InArchive && FileTypes.DiskImage.Contains(one.Extension):
                         if (MountMenuItem(one.FullPath, cm, Loc.T(cmd.LabelKey), cmd.Glyph) is { } mount) Add(mount);
                         break;
@@ -329,6 +365,8 @@ namespace WinXplorer.Views
                         Add(M(() => main.PinToSidebar(target))); break;
                     case "terminal" when target != null:
                         Add(M(() => FileOps.OpenTerminal(target))); break;
+                    case "terminalAdmin" when target != null && !_vm.InArchive:
+                        Add(M(() => FileOps.OpenTerminal(target, true))); break;
                     case "sortBy" when !hasFiles:
                         var sort = M(null); MainWindow.FillSortMenu(sort.Items, _vm); Add(sort); break;
                     case "view" when !hasFiles:

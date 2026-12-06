@@ -593,5 +593,21 @@
  "CopyShortPath": "Kopier kort bane (%TEMP%…)",
  "ScanAv": "Skann med antivirus",
  "ScanDefender": "Skann med Microsoft Defender",
- "GroupByDateTip": "Grupperer Detaljer og Små ikoner (større ikoner grupperes ikke)."
+ "GroupByDateTip": "Grupperer Detaljer og Små ikoner (større ikoner grupperes ikke).",
+ "RunInTerminal": "Kjør i terminal",
+ "RunInTerminalAdmin": "Kjør i terminal som administrator",
+ "OpenTerminalAdmin": "Åpne terminal her som administrator",
+ "DriveAccessTitle": "Stasjon {0}",
+ "DriveAccessAsk": "I roten av stasjon {0} lar Windows kontoen din lage mapper, men ikke filer – bare en administrator kan legge filer der (vanlig på en stasjon som en gang hadde Windows eller ble klargjort av Windows-installasjonen). Derfor spørres det om tillatelse hver gang.\n\nDette kan fikses én gang: Windows ber om administratortillatelse én gang, og påloggede brukere får de samme rettighetene i {0}\\ som de andre stasjonene dine allerede har. Ingenting inne i mappene endres.",
+ "DriveAccessFix": "Fiks for godt",
+ "DriveAccessOnce": "Bare denne gangen",
+ "DriveAccessDone": "Stasjon {0}: filer kan nå lages i roten uten spørsmål om tillatelse",
+ "DriveAccessFailed": "Stasjon {0}: tillatelsene kunne ikke endres",
+ "RenNumbered": "Ett navn, nummerert:",
+ "RenNumberedTip": "Alle valgte elementer får samme navn med et nummer, i rekkefølgen som vises (01_navn, 02_navn…). Fjern haken – de redigerte navnene dine kommer tilbake.",
+ "RenNumberName": "Navn for alle",
+ "RenNumberFrom": "fra",
+ "RenNameWord": "navn",
+ "RenWrap": "Bryt lange navn",
+ "RenWrapTip": "Navn som ikke får plass i vinduet, fortsetter med innrykk på neste linje."
 }

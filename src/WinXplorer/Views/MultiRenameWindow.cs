@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using ICSharpCode.AvalonEdit;
 using ICSharpCode.AvalonEdit.Editing;
 using ICSharpCode.AvalonEdit.Rendering;
@@ -24,8 +25,13 @@ namespace WinXplorer.Views
     {
         private readonly List<FileItem> _items;
         private readonly TextEditor _old, _new;
-        private readonly CheckBox _ext, _regex;
-        private readonly TextBox _find, _replace;
+        private readonly CheckBox _ext, _regex, _number, _wrapBox;
+        private readonly TextBox _find, _replace, _numName, _numStart;
+        private readonly RadioButton[] _numStyle;
+        private readonly RowPad _padOld = new(), _padNew = new();
+        private string _beforeNumbering;
+        private bool _wrap, _syncQueued, _aligning;
+        private int _syncPasses;
         private readonly TextBlock _status;
         private readonly Button _ok;
         private readonly LineMarks _marks = new();
@@ -59,7 +65,7 @@ namespace WinXplorer.Views
             FontSize = 12;
 
             var root = new Grid { Margin = new Thickness(16, 12, 16, 14) };
-            for (int i = 0; i < 5; i++) root.RowDefinitions.Add(new RowDefinition { Height = i == 3 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+            for (int i = 0; i < 6; i++) root.RowDefinitions.Add(new RowDefinition { Height = i == 4 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
 
             // hint
             var hint = new TextBlock { Text = Loc.T("RenameManyHint"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
@@ -94,20 +100,52 @@ namespace WinXplorer.Views
             tools.Children.Add(_ext);
             root.Children.Add(tools);
 
+            // numbering: one name for all of them, numbered in the order shown – 01_name, 02_name…
+            var num = new DockPanel { Margin = new Thickness(0, 0, 0, 10), LastChildFill = false };
+            Grid.SetRow(num, 2);
+            _number = new CheckBox { Content = Loc.T("RenNumbered"), ToolTip = Loc.T("RenNumberedTip"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+            _number.SetResourceReference(ForegroundProperty, "FgBrush");
+            _numName = new TextBox { Width = 220, Height = 30, Style = (Style)FindResource("InputBox"), ToolTip = Loc.T("RenNumberName"), VerticalContentAlignment = VerticalAlignment.Center, IsEnabled = false };
+            _numName.Text = _items.Count > 0 ? (items[0].IsDirectory ? items[0].Name : Path.GetFileNameWithoutExtension(items[0].Name)) : "";
+            var fromLbl = new TextBlock { Text = Loc.T("RenNumberFrom"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0) };
+            _numStart = new TextBox { Width = 56, Height = 30, Style = (Style)FindResource("InputBox"), Text = "1", VerticalContentAlignment = VerticalAlignment.Center, IsEnabled = false };
+            var word = Loc.T("RenNameWord");
+            _numStyle = new[] { "01_" + word, word + "_01", word + " (1)" }.Select((t, i) =>
+            {
+                var r = new RadioButton { Content = t.Replace("_", "__"), GroupName = "numstyle", IsChecked = i == 0, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), IsEnabled = false };
+                r.SetResourceReference(ForegroundProperty, "FgBrush");
+                r.Checked += (_, _) => Renumber();
+                return r;
+            }).ToArray();
+            _number.Checked += (_, _) => SetNumbering(true);
+            _number.Unchecked += (_, _) => SetNumbering(false);
+            _numName.TextChanged += (_, _) => Renumber();
+            _numStart.TextChanged += (_, _) => Renumber();
+            num.Children.Add(_number);
+            num.Children.Add(_numName);
+            num.Children.Add(fromLbl);
+            num.Children.Add(_numStart);
+            foreach (var r in _numStyle) num.Children.Add(r);
+            _wrapBox = new CheckBox { Content = Loc.T("RenWrap"), ToolTip = Loc.T("RenWrapTip"), VerticalAlignment = VerticalAlignment.Center, IsChecked = AppState.Settings.RenameWrap };
+            _wrapBox.SetResourceReference(ForegroundProperty, "FgBrush");
+            root.Children.Add(num);
+
             // column titles
             var heads = new Grid { Margin = new Thickness(0, 0, 0, 4) };
-            Grid.SetRow(heads, 2);
+            Grid.SetRow(heads, 3);
             heads.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
             heads.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             heads.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
             var h1 = new TextBlock { Text = Loc.T("CurrentName") }; h1.SetResourceReference(TextBlock.ForegroundProperty, "FgDimBrush");
-            var h2 = new TextBlock { Text = Loc.T("NewName"), FontWeight = FontWeights.SemiBold }; Grid.SetColumn(h2, 2);
-            heads.Children.Add(h1); heads.Children.Add(h2);
+            var h2 = new TextBlock { Text = Loc.T("NewName"), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Bottom }; Grid.SetColumn(h2, 2);
+            _wrapBox.HorizontalAlignment = HorizontalAlignment.Right; _wrapBox.Margin = new Thickness(0, 0, 0, 2); Grid.SetColumn(_wrapBox, 2);
+            h1.VerticalAlignment = VerticalAlignment.Bottom;
+            heads.Children.Add(h1); heads.Children.Add(h2); heads.Children.Add(_wrapBox);
             root.Children.Add(heads);
 
             // editors
             var eds = new Grid();
-            Grid.SetRow(eds, 3);
+            Grid.SetRow(eds, 4);
             eds.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
             eds.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             eds.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
@@ -119,8 +157,15 @@ namespace WinXplorer.Views
             root.Children.Add(eds);
             _old.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
             _old.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
-            _new.TextArea.TextView.ScrollOffsetChanged += (_, _) => _old.ScrollToVerticalOffset(_new.VerticalOffset);
-            _old.TextArea.TextView.ScrollOffsetChanged += (_, _) => { if (Math.Abs(_old.VerticalOffset - _new.VerticalOffset) > 0.5) _new.ScrollToVerticalOffset(_old.VerticalOffset); };
+            // both columns scroll together, line by line (wrapped names make lines of different heights)
+            _new.TextArea.TextView.ScrollOffsetChanged += (_, _) => Align(_new, _old);
+            _old.TextArea.TextView.ScrollOffsetChanged += (_, _) => Align(_old, _new);
+            _old.TextArea.TextView.ElementGenerators.Add(_padOld);
+            _new.TextArea.TextView.ElementGenerators.Add(_padNew);
+            _old.TextArea.TextView.VisualLinesChanged += (_, _) => { if (_wrap) ScheduleSync(); };
+            _new.TextArea.TextView.VisualLinesChanged += (_, _) => { if (_wrap) ScheduleSync(); };
+            _wrapBox.Checked += (_, _) => SetWrap(true);
+            _wrapBox.Unchecked += (_, _) => SetWrap(false);
             _new.TextArea.TextView.BackgroundRenderers.Add(_marks);
             _new.TextChanged += (_, _) => Validate();
             _new.TextArea.Caret.PositionChanged += (_, _) => _old.TextArea.TextView.InvalidateLayer(KnownLayer.Background);
@@ -129,7 +174,7 @@ namespace WinXplorer.Views
 
             // status + buttons
             var bottom = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
-            Grid.SetRow(bottom, 4);
+            Grid.SetRow(bottom, 5);
             var btns = new StackPanel { Orientation = Orientation.Horizontal };
             DockPanel.SetDock(btns, Dock.Right);
             _ok = new Button { Content = Loc.T("Rename"), Style = (Style)FindResource("AccentBtn"), Margin = new Thickness(0, 0, 8, 0), MinWidth = 96 };
@@ -159,6 +204,119 @@ namespace WinXplorer.Views
                 else if (e.Key == Key.Escape) { DialogResult = false; e.Handled = true; }
             };
             Loaded += (_, _) => { _new.Focus(); _new.TextArea.Caret.Offset = _new.Document.GetLineByNumber(1).EndOffset; };
+            SetWrap(AppState.Settings.RenameWrap);
+        }
+
+        // ---------- numbering ----------
+        private void SetNumbering(bool on)
+        {
+            _numName.IsEnabled = _numStart.IsEnabled = on;
+            foreach (var r in _numStyle) r.IsEnabled = on;
+            if (on)
+            {
+                _beforeNumbering = _new.Document.Text;
+                Renumber();
+                _numName.Focus();
+                _numName.SelectAll();
+            }
+            else if (_beforeNumbering != null)
+            {
+                _new.Document.Replace(0, _new.Document.TextLength, _beforeNumbering);
+                _beforeNumbering = null;
+            }
+        }
+
+        /// <summary>One name for all: 01_name, 02_name… (or name_01, name (1)) – the numbers as wide as the last one needs.</summary>
+        private void Renumber()
+        {
+            if (_number?.IsChecked != true || _numStyle == null) return;
+            var name = _numName.Text.Trim();
+            if (!int.TryParse(_numStart.Text.Trim(), out var start) || start < 0) start = 1;
+            int digits = Math.Max(2, (start + _items.Count - 1).ToString().Length);
+            int style = Array.FindIndex(_numStyle, r => r.IsChecked == true);
+            var lines = new List<string>();
+            for (int i = 0; i < _items.Count; i++)
+            {
+                var n = (start + i).ToString("D" + digits);
+                var line = name.Length == 0 ? n : style switch
+                {
+                    1 => name + "_" + n,
+                    2 => name + " (" + (start + i) + ")",
+                    _ => n + "_" + name,
+                };
+                if (_showExt && !_items[i].IsDirectory) line += Ext(_items[i]);
+                lines.Add(line);
+            }
+            _new.Document.Replace(0, _new.Document.TextLength, string.Join("\n", lines));
+        }
+
+        // ---------- long names: wrapped, the continuation indented ----------
+        private void SetWrap(bool on)
+        {
+            _wrap = on;
+            if (AppState.Settings.RenameWrap != on) { AppState.Settings.RenameWrap = on; AppState.SaveSoon(); }
+            foreach (var ed in new[] { _old, _new })
+            {
+                ed.WordWrap = on;
+                ed.HorizontalScrollBarVisibility = on ? ScrollBarVisibility.Disabled : ed == _old ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
+            }
+            _padOld.Pad.Clear(); _padNew.Pad.Clear();
+            _old.TextArea.TextView.Redraw(); _new.TextArea.TextView.Redraw();
+            if (on) ScheduleSync();
+        }
+
+        private void ScheduleSync()
+        {
+            if (_syncQueued) return;
+            _syncQueued = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(SyncRows));
+        }
+
+        /// <summary>
+        /// A name may wrap onto more lines in one column than in the other: the shorter side gets empty space below,
+        /// so every old name stays level with its new name.
+        /// </summary>
+        private void SyncRows()
+        {
+            _syncQueued = false;
+            if (!_wrap) return;
+            var tvN = _new.TextArea.TextView; var tvO = _old.TextArea.TextView;
+            if (!tvN.VisualLinesValid || !tvO.VisualLinesValid) return;
+            double rowH = tvN.DefaultLineHeight;
+            bool chN = false, chO = false;
+            var nums = tvN.VisualLines.Select(v => v.FirstDocumentLine.LineNumber)
+                .Concat(tvO.VisualLines.Select(v => v.FirstDocumentLine.LineNumber)).Distinct().ToList();
+            foreach (var n in nums)
+            {
+                if (n > _old.Document.LineCount || n > _new.Document.LineCount) continue;
+                var vn = tvN.GetOrConstructVisualLine(_new.Document.GetLineByNumber(n));
+                var vo = tvO.GetOrConstructVisualLine(_old.Document.GetLineByNumber(n));
+                double want = Math.Max(vn.TextLines.Count, vo.TextLines.Count) * rowH;
+                chN |= _padNew.Adjust(n, want - vn.Height);
+                chO |= _padOld.Adjust(n, want - vo.Height);
+            }
+            if (chN) tvN.Redraw();
+            if (chO) tvO.Redraw();
+            if ((chN || chO) && ++_syncPasses < 8) ScheduleSync();
+            else _syncPasses = 0;
+            Align(_new, _old);
+        }
+
+        /// <summary>Scrolls <paramref name="to"/> so the same name is at the top, as far down into it as in <paramref name="from"/>.</summary>
+        private void Align(TextEditor from, TextEditor to)
+        {
+            if (_aligning) return;
+            var tf = from.TextArea.TextView; var tt = to.TextArea.TextView;
+            if (!tf.VisualLinesValid) return;
+            var y = tf.ScrollOffset.Y;
+            var line = tf.GetDocumentLineByVisualTop(y);
+            if (line == null) return;
+            int n = Math.Min(line.LineNumber, to.Document.LineCount);
+            var ty = tt.GetVisualTopByDocumentLine(n) + (y - tf.GetVisualTopByDocumentLine(line.LineNumber));
+            if (Math.Abs(tt.ScrollOffset.Y - ty) < 0.5) return;
+            _aligning = true;
+            try { to.ScrollToVerticalOffset(ty); }
+            finally { _aligning = false; }
         }
 
         private TextBox Box(double width, string tip)
@@ -182,6 +340,9 @@ namespace WinXplorer.Views
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 WordWrap = false,
             };
+            // a wrapped name continues indented, so it reads as one name
+            ed.Options.InheritWordWrapIndentation = false;
+            ed.Options.WordWrapIndentation = 26;
             ed.SetResourceReference(ForegroundProperty, readOnly ? "FgDimBrush" : "FgBrush");
             ed.SetResourceReference(TextEditor.LineNumbersForegroundProperty, "FgFaintBrush");
             ed.Options.EnableHyperlinks = false;
@@ -368,6 +529,39 @@ namespace WinXplorer.Views
                 MessageBox.Show(this, Loc.T("RenFailed") + "\n\n" + string.Join("\n", errors.Take(12)) + (errors.Count > 12 ? "\n…" : ""), "WinXplorer", MessageBoxButton.OK, MessageBoxImage.Warning);
             else if (Result.Count > 1) Notify.Show(Loc.F("RenamedMany", Loc.Items(Result.Count)));
             DialogResult = true;
+        }
+
+        /// <summary>Empty space at the end of a name (zero length – the text isn't touched), so both columns' lines are as tall.</summary>
+        private sealed class RowPad : VisualLineElementGenerator
+        {
+            public readonly Dictionary<int, double> Pad = new();
+
+            /// <summary>Moves the line's padding by <paramref name="diff"/> pixels; true when it changed.</summary>
+            public bool Adjust(int line, double diff)
+            {
+                if (Math.Abs(diff) < 0.5) return false;
+                Pad.TryGetValue(line, out var cur);
+                var v = Math.Max(0, cur + diff);
+                if (Math.Abs(v - cur) < 0.5) return false;
+                if (v < 0.5) Pad.Remove(line); else Pad[line] = v;
+                return true;
+            }
+
+            public override int GetFirstInterestedOffset(int startOffset)
+            {
+                var dl = CurrentContext.VisualLine.FirstDocumentLine;
+                return Pad.ContainsKey(dl.LineNumber) && startOffset <= dl.EndOffset ? dl.EndOffset : -1;
+            }
+
+            public override VisualLineElement ConstructElement(int offset)
+            {
+                var dl = CurrentContext.VisualLine.FirstDocumentLine;
+                if (offset != dl.EndOffset || !Pad.TryGetValue(dl.LineNumber, out var h)) return null;
+                // hangs below the text's baseline: the space appears under the name, not above its last line
+                var pad = new FrameworkElement { Width = 0, Height = h };
+                TextBlock.SetBaselineOffset(pad, 0);
+                return new InlineObjectElement(0, pad);
+            }
         }
 
         /// <summary>Pink lines = name clashes or invalid names; light accent = changed.</summary>

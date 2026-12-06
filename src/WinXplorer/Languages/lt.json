@@ -593,5 +593,21 @@
  "CopyShortPath": "Kopijuoti trumpą kelią (%TEMP%…)",
  "ScanAv": "Nuskaityti antivirusine",
  "ScanDefender": "Nuskaityti su Microsoft Defender",
- "GroupByDateTip": "Grupuoja išsamią informaciją ir mažas piktogramas (didesnės negrupuojamos)."
+ "GroupByDateTip": "Grupuoja išsamią informaciją ir mažas piktogramas (didesnės negrupuojamos).",
+ "RunInTerminal": "Paleisti terminale",
+ "RunInTerminalAdmin": "Paleisti terminale kaip administratoriui",
+ "OpenTerminalAdmin": "Atidaryti terminalą čia kaip administratoriui",
+ "DriveAccessTitle": "Diskas {0}",
+ "DriveAccessAsk": "Disko {0} šakniniame aplanke Windows leidžia jūsų paskyrai kurti aplankus, bet ne failus – failus ten gali dėti tik administratorius (taip dažniausiai būna diske, kuriame kadaise buvo Windows arba kurį paruošė Windows diegimo programa). Todėl leidimo klausiama kiekvieną kartą.\n\nTai galima pataisyti vieną kartą: Windows vieną kartą paprašys administratoriaus leidimo, ir prisijungę naudotojai diske {0}\\ gaus tokias pačias teises, kokias jau turi kituose jūsų diskuose. Aplankų viduje niekas nesikeičia.",
+ "DriveAccessFix": "Pataisyti visam laikui",
+ "DriveAccessOnce": "Tik šį kartą",
+ "DriveAccessDone": "Diskas {0}: dabar šakniniame aplanke galima kurti failus be leidimo klausimų",
+ "DriveAccessFailed": "Diskas {0}: teisių pakeisti nepavyko",
+ "RenNumbered": "Vienas pavadinimas su numeriais:",
+ "RenNumberedTip": "Visi pažymėti elementai gauna tą patį pavadinimą su numeriu rodoma tvarka (01_pavadinimas, 02_pavadinimas…). Nuimkite varnelę – grįš jūsų redaguoti pavadinimai.",
+ "RenNumberName": "Pavadinimas visiems",
+ "RenNumberFrom": "nuo",
+ "RenNameWord": "pavadinimas",
+ "RenWrap": "Laužyti ilgus pavadinimus",
+ "RenWrapTip": "Lange netelpantys pavadinimai tęsiasi kitoje eilutėje su įtrauka."
 }

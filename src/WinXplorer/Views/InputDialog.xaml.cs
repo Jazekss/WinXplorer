@@ -28,7 +28,7 @@ namespace WinXplorer.Views
         }
 
         /// <summary>Themed yes/no question (Enter = OK, Esc = Cancel).</summary>
-        public static bool Confirm(Window owner, string title, string message, string okText = null)
+        public static bool Confirm(Window owner, string title, string message, string okText = null, string cancelText = null)
         {
             var d = new InputDialog { Title = title };
             if (owner != null && owner.IsVisible) d.Owner = owner;
@@ -36,6 +36,8 @@ namespace WinXplorer.Views
             d.Prompt.Margin = new Thickness(0);
             d.Input.Visibility = Visibility.Collapsed;
             if (okText != null) d.OkBtn.Content = okText;
+            if (cancelText != null) d.CancelBtn.Content = cancelText;
+            d.Prompt.MaxWidth = 520;
             d.SourceInitialized += (_, _) => ThemeManager.ApplyWindowFrame(new WindowInteropHelper(d).Handle);
             d.Loaded += (_, _) => d.OkBtn.Focus();
             return d.ShowDialog() == true;

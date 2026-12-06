@@ -10,7 +10,7 @@
         <TextBox x:Name="Input" Style="{StaticResource InputBox}" Height="32" KeyDown="Input_KeyDown"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
             <Button x:Name="OkBtn" Style="{StaticResource AccentBtn}" Content="{v:T OK}" IsDefault="True" Click="Ok_Click" Margin="0,0,8,0"/>
-            <Button Style="{StaticResource SubtleBtn}" Content="{v:T Cancel}" IsCancel="True" MinWidth="80"/>
+            <Button x:Name="CancelBtn" Style="{StaticResource SubtleBtn}" Content="{v:T Cancel}" IsCancel="True" MinWidth="80"/>
         </StackPanel>
     </StackPanel>
 </Window>

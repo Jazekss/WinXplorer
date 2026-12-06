@@ -593,5 +593,21 @@
  "CopyShortPath": "Kurzen Pfad kopieren (%TEMP%…)",
  "ScanAv": "Mit Virenschutz prüfen",
  "ScanDefender": "Mit Microsoft Defender überprüfen",
- "GroupByDateTip": "Gruppiert Details und kleine Symbole (größere Symbole bleiben ungruppiert)."
+ "GroupByDateTip": "Gruppiert Details und kleine Symbole (größere Symbole bleiben ungruppiert).",
+ "RunInTerminal": "Im Terminal ausführen",
+ "RunInTerminalAdmin": "Im Terminal als Administrator ausführen",
+ "OpenTerminalAdmin": "Terminal hier als Administrator öffnen",
+ "DriveAccessTitle": "Laufwerk {0}",
+ "DriveAccessAsk": "Im Stammordner von Laufwerk {0} darf dein Konto Ordner anlegen, aber keine Dateien – Dateien darf dort nur ein Administrator ablegen (üblich bei einem Laufwerk, auf dem früher Windows war oder das der Windows-Installer vorbereitet hat). Deshalb wird jedes Mal um Erlaubnis gefragt.\n\nDas lässt sich einmalig beheben: Windows fragt ein einziges Mal nach Administratorrechten, und angemeldete Benutzer bekommen in {0}\\ dieselben Rechte wie auf deinen anderen Laufwerken. In den Ordnern ändert sich nichts.",
+ "DriveAccessFix": "Dauerhaft beheben",
+ "DriveAccessOnce": "Nur dieses Mal",
+ "DriveAccessDone": "Laufwerk {0}: Dateien können jetzt ohne Nachfrage im Stammordner angelegt werden",
+ "DriveAccessFailed": "Laufwerk {0}: die Berechtigungen konnten nicht geändert werden",
+ "RenNumbered": "Ein Name, nummeriert:",
+ "RenNumberedTip": "Alle ausgewählten Elemente bekommen denselben Namen mit Nummer, in der angezeigten Reihenfolge (01_Name, 02_Name…). Haken entfernen – deine bearbeiteten Namen kommen zurück.",
+ "RenNumberName": "Name für alle",
+ "RenNumberFrom": "ab",
+ "RenNameWord": "Name",
+ "RenWrap": "Lange Namen umbrechen",
+ "RenWrapTip": "Namen, die nicht ins Fenster passen, gehen eingerückt in der nächsten Zeile weiter."
 }

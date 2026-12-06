@@ -2,7 +2,7 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!-- Default brushes (replaced at runtime by ThemeManager) -->
-    <SolidColorBrush x:Key="ChromeBrush" Color="#EEF1F5"/>
+    <SolidColorBrush x:Key="ChromeBrush" Color="#DCE2EA"/>
     <SolidColorBrush x:Key="TabActiveBrush" Color="#F9F9F9"/>
     <SolidColorBrush x:Key="BarBrush" Color="#F9F9F9"/>
     <SolidColorBrush x:Key="ContentBrush" Color="#FFFFFF"/>

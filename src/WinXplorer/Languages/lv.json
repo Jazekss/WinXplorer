@@ -725,5 +725,21 @@
  "CopyShortPath": "Kopēt īso ceļu (%TEMP%…)",
  "ScanAv": "Skenēt ar antivīrusu",
  "ScanDefender": "Skenēt ar Microsoft Defender",
- "GroupByDateTip": "Grupē sarakstu ar informāciju un mazās ikonas (lielākas ikonas netiek grupētas)."
+ "GroupByDateTip": "Grupē sarakstu ar informāciju un mazās ikonas (lielākas ikonas netiek grupētas).",
+ "RunInTerminal": "Palaist terminālī",
+ "RunInTerminalAdmin": "Palaist terminālī kā administratoram",
+ "OpenTerminalAdmin": "Atvērt termināli šeit kā administratoram",
+ "DriveAccessTitle": "Disks {0}",
+ "DriveAccessAsk": "Diska {0} saknē Windows tavam kontam ļauj veidot mapes, bet ne failus – failus tur drīkst likt tikai administrators (tā parasti ir diskam, kurā kādreiz bijis Windows vai kuru sagatavojis Windows instalētājs). Tāpēc atļauja tiek prasīta katru reizi.\n\nTo var salabot vienreiz: Windows vienu reizi pieprasīs administratora atļauju, un pierakstītie lietotāji diskā {0}\\ saņems tādas pašas tiesības, kādas jau ir citos tavos diskos. Mapju iekšienē nekas nemainās.",
+ "DriveAccessFix": "Salabot uz visiem laikiem",
+ "DriveAccessOnce": "Tikai šoreiz",
+ "DriveAccessDone": "Disks {0}: tagad saknē var veidot failus bez atļaujas prasīšanas",
+ "DriveAccessFailed": "Disks {0}: tiesības neizdevās nomainīt",
+ "RenNumbered": "Viens nosaukums ar numuriem:",
+ "RenNumberedTip": "Visi iezīmētie saņem vienu nosaukumu ar numuru tādā secībā, kā redzami (01_nosaukums, 02_nosaukums…). Noņem ķeksīti – atgriežas tevis rakstītie nosaukumi.",
+ "RenNumberName": "Nosaukums visiem",
+ "RenNumberFrom": "no",
+ "RenNameWord": "nosaukums",
+ "RenWrap": "Pārnest garus nosaukumus",
+ "RenWrapTip": "Nosaukumi, kas neietilpst logā, turpinās nākamajā rindā ar atkāpi."
 }

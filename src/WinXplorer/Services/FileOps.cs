@@ -90,8 +90,10 @@ namespace WinXplorer.Services
             // dropping a folder into itself or moving within the same folder is a no-op
             src = src.Where(s => !destDir.TrimEnd('\\').StartsWith(s.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)
                                  && !string.Equals(s.TrimEnd('\\'), destDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)).ToArray();
-            bool sameFolder = src.All(s => string.Equals(Path.GetDirectoryName(s.TrimEnd('\\')), destDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+            bool sameFolder = src.All(s => SameDir(Path.GetDirectoryName(s.TrimEnd('\\')), destDir));
             if (src.Length == 0 || (move && sameFolder)) return;
+            // into a drive's root where only administrators may put files: the one-time fix, instead of a prompt every time
+            if (!DriveAccess.CanWrite(destDir)) DriveAccess.OfferFix(destDir);
             var hwnd = MainHwnd;
             RunSta(() =>
             {
@@ -124,6 +126,14 @@ namespace WinXplorer.Services
                 }
             });
         }
+
+        /// <summary>Same folder? ("F:\\" and "F:" are the same drive root.)</summary>
+        public static bool SameDir(string a, string b) =>
+            a != null && b != null && string.Equals(a.TrimEnd('\\'), b.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>All of these items already are in that folder (a drag let go where it started).</summary>
+        public static bool AllIn(IEnumerable<string> paths, string dir) =>
+            paths != null && paths.All(p => SameDir(Path.GetDirectoryName(p.TrimEnd('\\')), dir));
 
         /// <summary>Recycle (or permanently delete) after asking – unless confirmation is switched off in Settings.</summary>
         public static void Delete(string[] paths, bool permanent)
@@ -290,6 +300,8 @@ namespace WinXplorer.Services
             try { Directory.CreateDirectory(p); }
             catch (Exception ex) when (ShellFileOp.IsDenied(ex))
             {
+                if (DriveAccess.OfferFix(Path.GetDirectoryName(p)))
+                    try { Directory.CreateDirectory(p); UndoService.Created(p); return p; } catch { }
                 if (!ShellFileOp.NewFolder(Path.GetDirectoryName(p)!, Path.GetFileName(p))) return null;
                 return p;
             }
@@ -315,6 +327,14 @@ namespace WinXplorer.Services
             }
             catch (Exception ex) when (ShellFileOp.IsDenied(ex))
             {
+                if (DriveAccess.OfferFix(Path.GetDirectoryName(p)))
+                    try
+                    {
+                        using (var fs = new FileStream(p, FileMode.CreateNew, FileAccess.Write)) write(fs);
+                        UndoService.Created(p);
+                        return true;
+                    }
+                    catch { }
                 return ShellFileOp.NewFile(p, write);
             }
             UndoService.Created(p);
@@ -519,9 +539,48 @@ namespace WinXplorer.Services
             catch (Exception ex) { MessageBox.Show(ex.Message, "WinXplorer"); }
         }
 
+        /// <summary>Scripts that can be run in a terminal window (it stays open, so the output can be read).</summary>
+        public static readonly HashSet<string> Scripts = new(StringComparer.OrdinalIgnoreCase) { ".ps1", ".bat", ".cmd", ".py" };
+        public static bool IsScript(string path) => Scripts.Contains(Path.GetExtension(path ?? ""));
+
+        /// <summary>What "Run as administrator" applies to.</summary>
+        public static bool CanRunAsAdmin(string ext) => ext?.ToLowerInvariant() is ".exe" or ".msi" or ".bat" or ".cmd" or ".com" or ".lnk" or ".ps1" or ".msc";
+
+        /// <summary>
+        /// Runs a script in a console window that stays open afterwards (PowerShell for .ps1, Command Prompt for the
+        /// others), in the script's own folder – also as administrator (Windows asks for consent).
+        /// </summary>
+        public static void RunScript(string path, bool admin)
+        {
+            path = Real(path);
+            if (path == null) return;
+            var dir = Path.GetDirectoryName(path) ?? "";
+            static string Ps(string s) => "'" + s.Replace("'", "''") + "'";
+            string exe, args;
+            switch (Path.GetExtension(path).ToLowerInvariant())
+            {
+                case ".ps1":
+                    exe = "powershell.exe";
+                    args = $"-NoExit -ExecutionPolicy Bypass -Command \"Set-Location -LiteralPath {Ps(dir)}; & {Ps(path)}\"";
+                    break;
+                case ".py":
+                    exe = "cmd.exe";
+                    args = $"/k \"cd /d \"{dir}\" & python \"{path}\"\"";
+                    break;
+                default:
+                    exe = "cmd.exe";
+                    args = $"/k \"cd /d \"{dir}\" & \"{path}\"\"";
+                    break;
+            }
+            try { Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = true, Verb = admin ? "runas" : "", WorkingDirectory = dir }); }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { }   // the user said no
+            catch (Exception ex) { MessageBox.Show(ex.Message, "WinXplorer"); }
+        }
+
         /// <summary>Starts a program (or installer / script) with administrator rights – Windows asks for consent.</summary>
         public static void RunAsAdmin(string path)
         {
+            if (Path.GetExtension(path ?? "").Equals(".ps1", StringComparison.OrdinalIgnoreCase)) { RunScript(path, true); return; }
             path = Real(path);
             if (path == null) return;
             try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = "runas", WorkingDirectory = Path.GetDirectoryName(path) ?? "" }); }
@@ -585,12 +644,21 @@ namespace WinXplorer.Services
             return best ?? path;
         }
 
-        public static void OpenTerminal(string dir)
+        /// <summary>A terminal in this folder (Windows Terminal, else PowerShell) – also as administrator.</summary>
+        public static void OpenTerminal(string dir, bool admin = false)
         {
             if (string.IsNullOrEmpty(dir)) dir = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            try { Process.Start(new ProcessStartInfo("wt.exe", $"-d \"{dir.TrimEnd('\\')}\\.\"") { UseShellExecute = true }); return; }
+            var verb = admin ? "runas" : "";
+            try { Process.Start(new ProcessStartInfo("wt.exe", $"-d \"{dir.TrimEnd('\\')}\\.\"") { UseShellExecute = true, Verb = verb }); return; }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { return; }   // the user said no
             catch { }
-            try { Process.Start(new ProcessStartInfo("powershell.exe") { WorkingDirectory = dir, UseShellExecute = true }); }
+            // an elevated program starts in System32: the folder is set by the command itself
+            try
+            {
+                Process.Start(new ProcessStartInfo("powershell.exe", $"-NoExit -Command \"Set-Location -LiteralPath '{dir.Replace("'", "''")}'\"")
+                { WorkingDirectory = dir, UseShellExecute = true, Verb = verb });
+            }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { }
             catch (Exception ex) { MessageBox.Show(ex.Message, "WinXplorer"); }
         }
 

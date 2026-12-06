@@ -593,5 +593,21 @@
  "CopyShortPath": "Kopiuj krótką ścieżkę (%TEMP%…)",
  "ScanAv": "Skanuj antywirusem",
  "ScanDefender": "Skanuj programem Microsoft Defender",
- "GroupByDateTip": "Grupuje Szczegóły i Małe ikony (większe ikony nie są grupowane)."
+ "GroupByDateTip": "Grupuje Szczegóły i Małe ikony (większe ikony nie są grupowane).",
+ "RunInTerminal": "Uruchom w terminalu",
+ "RunInTerminalAdmin": "Uruchom w terminalu jako administrator",
+ "OpenTerminalAdmin": "Otwórz terminal tutaj jako administrator",
+ "DriveAccessTitle": "Dysk {0}",
+ "DriveAccessAsk": "W katalogu głównym dysku {0} Windows pozwala Twojemu kontu tworzyć foldery, ale nie pliki – pliki może tam umieszczać tylko administrator (tak zwykle jest na dysku, na którym kiedyś był Windows lub który przygotował instalator Windows). Dlatego za każdym razem pojawia się prośba o zgodę.\n\nMożna to naprawić raz: Windows jeden raz poprosi o uprawnienia administratora, a zalogowani użytkownicy dostaną w {0}\\ takie same prawa jak na Twoich innych dyskach. W folderach nic się nie zmienia.",
+ "DriveAccessFix": "Napraw na stałe",
+ "DriveAccessOnce": "Tylko tym razem",
+ "DriveAccessDone": "Dysk {0}: pliki można teraz tworzyć w katalogu głównym bez pytania o zgodę",
+ "DriveAccessFailed": "Dysk {0}: nie udało się zmienić uprawnień",
+ "RenNumbered": "Jedna nazwa z numerami:",
+ "RenNumberedTip": "Wszystkie zaznaczone elementy dostają tę samą nazwę z numerem, w kolejności wyświetlania (01_nazwa, 02_nazwa…). Odznacz – wrócą Twoje edytowane nazwy.",
+ "RenNumberName": "Nazwa dla wszystkich",
+ "RenNumberFrom": "od",
+ "RenNameWord": "nazwa",
+ "RenWrap": "Zawijaj długie nazwy",
+ "RenWrapTip": "Nazwy, które nie mieszczą się w oknie, ciągną się w następnym wierszu z wcięciem."
 }
