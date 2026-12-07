@@ -45,7 +45,8 @@ namespace WinXplorer.Views
         private void ShowFolderPage(string path, string file, WxvView v)
         {
             _plainPath = null;
-            var page = new FolderViewControl(path, file, v);
+            var page = WxvPage.Create(path, file, v);
+            page.Pane = _vm;
             page.OpenFolder += (p, newTab) => { if (newTab) MainWindow.Instance.OpenInNewTab(p); else _vm.Navigate(p); };
             page.OpenPlain += () => { _plainPath = path; HideFolderView(); FocusList(); };
             page.OpenEditor += () => ShowFolderEditor(path, file, v, false);

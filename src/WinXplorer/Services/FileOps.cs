@@ -79,6 +79,25 @@ namespace WinXplorer.Services
         {
             if (src == null || src.Length == 0 || string.IsNullOrEmpty(destDir)) return;
             if (Archives.Split(destDir) != null) { Notify.Show(Loc.T("ArchiveReadOnly")); return; }
+            // to / from a phone: only Windows' shell can, with its own progress and "replace?" dialogs
+            if (ShellDevices.Is(destDir) || src.Any(ShellDevices.Is))
+            {
+                if (src.Any(InArchive)) { try { src = Pump(() => Archives.Materialize(src)).ToArray(); move = false; } catch (Exception ex) { MessageBox.Show(ex.Message, "WinXplorer"); return; } }
+                var from = src.Where(s => !string.Equals(s.TrimEnd('\\'), destDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (from.Length == 0) return;
+                var sources = from.Where(ShellDevices.Is).Select(ShellDevices.Parent).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                RunSta(() =>
+                {
+                    ShellFileOp.CopyItems(from, destDir, move);
+                    Application.Current?.Dispatcher.BeginInvoke(() =>
+                    {
+                        ShellChanged?.Invoke(destDir);
+                        if (move) foreach (var s in sources) ShellChanged?.Invoke(s);
+                        done?.Invoke(new List<string>());
+                    });
+                });
+                return;
+            }
             List<string> extracted = null;
             if (src.Any(InArchive))
             {
@@ -140,6 +159,19 @@ namespace WinXplorer.Services
         {
             if (paths != null && paths.Any(p => InArchive(p))) { Notify.Show(Loc.T("ArchiveReadOnly")); return; }
             if (paths == null || paths.Length == 0) return;
+            if (paths.Any(ShellDevices.Is))
+            {
+                // a phone has no recycle bin: always asked, always for good
+                var name = paths.Length == 1 ? "\"" + ShellDevices.DisplayName(paths[0]) + "\"" : Loc.Items(paths.Length);
+                if (!Views.InputDialog.Confirm(Application.Current.MainWindow, Loc.T("Delete"), Loc.F("ConfirmDeletePermanent", name), Loc.T("Delete"))) return;
+                var dirs = paths.Select(ShellDevices.Parent).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                RunSta(() =>
+                {
+                    ShellFileOp.DeleteItems(paths);
+                    Application.Current?.Dispatcher.BeginInvoke(() => { foreach (var d in dirs) ShellChanged?.Invoke(d); });
+                });
+                return;
+            }
             var what = paths.Length == 1 ? "\"" + Path.GetFileName(paths[0].TrimEnd('\\')) + "\"" : Loc.Items(paths.Length);
             if (permanent || AppState.Settings.ConfirmDelete)
             {
@@ -212,6 +244,13 @@ namespace WinXplorer.Services
             error = null;
             if (string.IsNullOrWhiteSpace(newName) || newName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             { error = Loc.T("InvalidName"); return false; }
+            if (ShellDevices.Is(path))
+            {
+                var dir = ShellDevices.Parent(path);
+                bool ok = ShellFileOp.RenameItem(path, newName);
+                ShellChanged?.Invoke(dir);
+                return ok;
+            }
             var dest = Path.Combine(Path.GetDirectoryName(path.TrimEnd('\\')) ?? "", newName);
             if (string.Equals(dest, path, StringComparison.Ordinal)) return true;
             if (!Native.MoveFileExW(path, dest, 0))
@@ -286,6 +325,22 @@ namespace WinXplorer.Services
             var p = Path.Combine(dir, baseName + ext);
             for (int i = 2; File.Exists(p) || Directory.Exists(p); i++) p = Path.Combine(dir, $"{baseName} ({i}){ext}");
             return p;
+        }
+
+        /// <summary>A phone's folder changed (copied into, deleted from, renamed…) – panes showing it reload, nothing else can tell them.</summary>
+        public static event Action<string> ShellChanged;
+
+        /// <summary>New folder on a phone ("New folder", "New folder (2)"… next to the names already there).</summary>
+        public static void NewShellFolder(string dir, IEnumerable<string> existing)
+        {
+            var taken = new HashSet<string>(existing ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+            var name = Loc.T("NewFolderName");
+            for (int i = 2; taken.Contains(name); i++) name = $"{Loc.T("NewFolderName")} ({i})";
+            RunSta(() =>
+            {
+                ShellFileOp.NewFolderIn(dir, name);
+                Application.Current?.Dispatcher.BeginInvoke(() => ShellChanged?.Invoke(dir));
+            });
         }
 
         public static string CreateFolder(string dir)
@@ -372,6 +427,22 @@ namespace WinXplorer.Services
         public static void SetClipboard(string[] paths, bool cut)
         {
             if (paths == null || paths.Length == 0) return;
+            if (paths.Any(ShellDevices.Is))
+            {
+                // phone files: Windows' own data object, so Explorer (and other programs) can paste them too
+                var shell = ShellDevices.DataObject(paths);
+                if (shell == null) return;
+                try
+                {
+                    var d = new DataObject(shell);
+                    try { d.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(cut ? 2 : 5))); } catch { }
+                    // not flushed: that would read every file off the phone into memory right now
+                    Clipboard.SetDataObject(d, false);
+                    SetCut(cut ? paths : null);
+                }
+                catch { }
+                return;
+            }
             if (paths.Any(InArchive))
             {
                 try { paths = Pump(() => Archives.Materialize(paths)).ToArray(); } catch (Exception ex) { MessageBox.Show(ex.Message, "WinXplorer"); return; }
@@ -457,6 +528,15 @@ namespace WinXplorer.Services
             if (Archives.Split(destDir) != null) { Notify.Show(Loc.T("ArchiveReadOnly")); return; }
             try
             {
+                // copied on a phone (here or in Explorer): items known only to the shell
+                if (!Clipboard.ContainsFileDropList() && ShellDevices.FromData(Clipboard.GetDataObject()) is { } shellItems)
+                {
+                    bool cutShell = Clipboard.GetData("Preferred DropEffect") is MemoryStream sm && sm.Length >= 4 && (BitConverter.ToInt32(sm.ToArray(), 0) & 2) != 0;
+                    CopyOrMove(shellItems, destDir, cutShell);
+                    if (cutShell) { Clipboard.Clear(); SetCut(null); }
+                    return;
+                }
+                if (ShellDevices.Is(destDir) && !Clipboard.ContainsFileDropList()) { Notify.Show(Loc.T("NotOnDevice")); return; }
                 if (Clipboard.ContainsFileDropList())
                 {
                     var files = Clipboard.GetFileDropList().Cast<string>().ToArray();
@@ -490,7 +570,7 @@ namespace WinXplorer.Services
 
         public static bool CanPaste()
         {
-            try { return Clipboard.ContainsFileDropList() || Clipboard.ContainsImage() || Clipboard.ContainsText(); }
+            try { return Clipboard.ContainsFileDropList() || Clipboard.ContainsData("Shell IDList Array") || Clipboard.ContainsImage() || Clipboard.ContainsText(); }
             catch { return false; }
         }
 
@@ -533,6 +613,7 @@ namespace WinXplorer.Services
 
         public static void Open(string path, string args = null)
         {
+            if (ShellDevices.Is(path)) { ShellDevices.Open(path); return; }
             path = Real(path);
             if (path == null) return;
             try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Arguments = args ?? "" }); }
@@ -605,6 +686,7 @@ namespace WinXplorer.Services
 
         public static void ShowProperties(string path)
         {
+            if (ShellDevices.Is(path)) { ShowProperties(new[] { path }); return; }
             Native.SHObjectProperties(MainHwnd, Native.SHOP_FILEPATH, path, null);
         }
 
@@ -612,6 +694,18 @@ namespace WinXplorer.Services
         public static void ShowProperties(IList<string> paths)
         {
             if (paths == null || paths.Count == 0) return;
+            if (ShellDevices.Is(paths[0]))
+            {
+                // phone items: through Windows' own menu (its "Properties" knows them)
+                try
+                {
+                    using var sm = Interop.ShellMenu.Create(MainHwnd, paths.ToArray(), ShellDevices.Parent(paths[0]), false);
+                    var pi = sm?.ReadItems(1).FirstOrDefault(i => string.Equals(i.Verb, "properties", StringComparison.OrdinalIgnoreCase));
+                    if (pi != null) sm.Invoke(MainHwnd, pi.Id, 0, 0);
+                }
+                catch { }
+                return;
+            }
             // Windows' multi-item properties need items of one folder (search results may come from several)
             var dir0 = Path.GetDirectoryName(paths[0].TrimEnd('\\'));
             paths = paths.Where(p => string.Equals(Path.GetDirectoryName(p.TrimEnd('\\')), dir0, StringComparison.OrdinalIgnoreCase)).ToList();

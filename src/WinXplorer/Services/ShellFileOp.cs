@@ -46,13 +46,46 @@ namespace WinXplorer.Services
 
         private static bool Exists(string p) => File.Exists(p) || Directory.Exists(p);
 
-        private static bool Run(Action<IFileOperation> add)
+        // ---------------- shell items (phones and other portable devices: no file paths, only shell names) ----------------
+        /// <summary>Copies / moves any items – also to and from a phone – with Windows' progress and conflict dialogs. Call on an STA thread.</summary>
+        public static bool CopyItems(string[] src, string destDir, bool move) =>
+            WithArray(src, arr => Run(op => { if (move) op.MoveItems(arr, Item(destDir)); else op.CopyItems(arr, Item(destDir)); }));
+
+        /// <summary>Deletes items for good (a phone has no recycle bin). Call on an STA thread.</summary>
+        public static bool DeleteItems(string[] paths) =>
+            WithArray(paths, arr => Run(op => op.DeleteItems(arr), FOF_NOCONFIRMATION));
+
+        public static bool RenameItem(string path, string newName) => Run(op => op.RenameItem(Item(path), newName, IntPtr.Zero));
+
+        public static bool NewFolderIn(string dir, string name) => Run(op => op.NewItem(Item(dir), 0x10, name, null, IntPtr.Zero));
+
+        private static bool WithArray(string[] paths, Func<IntPtr, bool> work)
+        {
+            var pidls = new System.Collections.Generic.List<IntPtr>();
+            IntPtr arr = IntPtr.Zero;
+            try
+            {
+                foreach (var p in paths)
+                    if (ShellDevices.SHParseDisplayName(p.Length > 3 ? p.TrimEnd('\\') : p, IntPtr.Zero, out var pidl, 0, out _) == 0 && pidl != IntPtr.Zero) pidls.Add(pidl);
+                if (pidls.Count == 0) return false;
+                if (ShellDevices.SHCreateShellItemArrayFromIDLists((uint)pidls.Count, pidls.ToArray(), out arr) != 0 || arr == IntPtr.Zero) return false;
+                return work(arr);
+            }
+            catch { return false; }
+            finally
+            {
+                if (arr != IntPtr.Zero) Marshal.Release(arr);
+                foreach (var p in pidls) ShellDevices.ILFree(p);
+            }
+        }
+
+        private static bool Run(Action<IFileOperation> add, uint extraFlags = 0)
         {
             IFileOperation op = null;
             try
             {
                 op = (IFileOperation)Activator.CreateInstance(Type.GetTypeFromCLSID(CLSID_FileOperation)!)!;
-                op.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR | FOFX_SHOWELEVATIONPROMPT);
+                op.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR | FOFX_SHOWELEVATIONPROMPT | extraFlags);
                 var hwnd = FileOps.MainHwnd;
                 if (hwnd != IntPtr.Zero) op.SetOwnerWindow(hwnd);
                 add(op);
@@ -72,7 +105,7 @@ namespace WinXplorer.Services
 
         // ---------------- interop ----------------
         private static readonly Guid CLSID_FileOperation = new("3ad05575-8857-4850-9277-11b85bdb8e09");
-        private const uint FOF_ALLOWUNDO = 0x40, FOF_NOCONFIRMMKDIR = 0x200, FOFX_SHOWELEVATIONPROMPT = 0x00040000;
+        private const uint FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_NOCONFIRMMKDIR = 0x200, FOFX_SHOWELEVATIONPROMPT = 0x00040000;
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
         private static extern void SHCreateItemFromParsingName(string path, IntPtr pbc, ref Guid riid, out IShellItem item);

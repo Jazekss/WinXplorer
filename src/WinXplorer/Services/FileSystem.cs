@@ -115,6 +115,8 @@ namespace WinXplorer.Services
                 if (!tasks[i].IsCompletedSuccessfully) list.Add(DriveItem(drives[i].Name, null, 0, 0));
                 else if (tasks[i].Result != null) list.Add(tasks[i].Result);
             }
+            // phones / cameras: no drive letter, listed after the drives
+            list.AddRange(ShellDevices.Devices());
             return list;
         }
 
@@ -188,6 +190,7 @@ namespace WinXplorer.Services
             if (input == null) return null;
             var s = input.Trim().Trim('"');
             if (s.Length == 0) return current ?? ThisPC;
+            if (ShellDevices.Is(s)) return s;   // a phone's folder: a shell name, used as it is
             var lower = s.ToLowerInvariant();
             // a subfolder of the current folder with that name wins over the shortcuts below ("temp", "local"…)
             bool child = !string.IsNullOrEmpty(current) && s.IndexOfAny(new[] { '\\', '/', ':', '%' }) < 0 && SafeDirExists(Path.Combine(current, s));
@@ -238,6 +241,7 @@ namespace WinXplorer.Services
         public static string GetParent(string path)
         {
             if (string.IsNullOrEmpty(path)) return null;
+            if (ShellDevices.Is(path)) return ShellDevices.Parent(path);
             var p = Path.GetDirectoryName(path.TrimEnd('\\'));
             if (string.IsNullOrEmpty(p)) return ThisPC;
             if (p.Length == 2 && p[1] == ':') p += "\\";
@@ -247,6 +251,7 @@ namespace WinXplorer.Services
         public static string DisplayName(string path)
         {
             if (path == ThisPC) return Loc.T("ThisPC");
+            if (ShellDevices.Is(path)) return ShellDevices.DisplayName(path);
             var trimmed = path.TrimEnd('\\');
             if (trimmed.Length == 2 && trimmed[1] == ':')
             {

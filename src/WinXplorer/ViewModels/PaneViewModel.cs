@@ -44,6 +44,7 @@ namespace WinXplorer.ViewModels
             _iconSize = AppState.Settings.IconSize;
             _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
             _refreshTimer.Tick += (_, _) => { _refreshTimer.Stop(); Refresh(); };
+            FileOps.ShellChanged += OnShellChanged;
             Navigate(path ?? FileSystem.ThisPC, false);
         }
 
@@ -331,7 +332,7 @@ namespace WinXplorer.ViewModels
             // "" is This PC itself (breadcrumb root); only typed text goes through Resolve
             var path = target == FileSystem.ThisPC ? FileSystem.ThisPC : FileSystem.Resolve(target, Path);
             if (path == null) return;
-            if (path != FileSystem.ThisPC)
+            if (path != FileSystem.ThisPC && !ShellDevices.Is(path))
             {
                 bool archive = Archives.Split(path) is { } sp && (sp.inner.Length > 0 || AppState.Settings.OpenArchives);
                 if (!archive && FileSystem.FileExists(path) == true)
@@ -363,7 +364,7 @@ namespace WinXplorer.ViewModels
             // view.wxv opened (double-click, from Explorer): show the view even when it is switched off
             ForceView = selectPath != null && selectPath.EndsWith("\\" + WinXplorer.Services.FolderViews.FileName, StringComparison.OrdinalIgnoreCase);
             Path = path;
-            FolderUsage.Record(path);
+            if (!ShellDevices.Is(path)) FolderUsage.Record(path);
             InArchive = Archives.Split(path) != null; OnPropertyChanged(nameof(InArchive));
             _search = ""; OnPropertyChanged(nameof(SearchText));
             _isRecursive = false; OnPropertyChanged(nameof(IsRecursiveSearch));
@@ -488,7 +489,8 @@ namespace WinXplorer.ViewModels
             {
                 // own thread: a hung network share must not block thread-pool work (thumbnails, other panes)
                 bool inArchive = InArchive;
-                var work = Task.Factory.StartNew(() => path == FileSystem.ThisPC ? FileSystem.Drives() : inArchive ? Archives.List(path, cts.Token) : FileSystem.List(path, hidden, cts.Token),
+                var work = Task.Factory.StartNew(() => path == FileSystem.ThisPC ? FileSystem.Drives() : inArchive ? Archives.List(path, cts.Token)
+                        : ShellDevices.Is(path) ? ShellDevices.List(path, hidden, cts.Token) : FileSystem.List(path, hidden, cts.Token),
                     cts.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
                 var first = await Task.WhenAny(work, Task.Delay(LoadTimeoutMs, cts.Token).ContinueWith(_ => { }));
                 if (first == work) list = await work;
@@ -613,6 +615,7 @@ namespace WinXplorer.ViewModels
         private string FolderGone(string path)
         {
             if (InArchive || path == FileSystem.ThisPC || string.IsNullOrEmpty(path)) return null;
+            if (ShellDevices.Is(path)) return null;   // a phone unplugged: the error says so
             if (FileSystem.DirectoryExists(path, 1500) != false) return null;
             var p = FileSystem.GetParent(path);
             while (p != null && p != FileSystem.ThisPC && FileSystem.DirectoryExists(p, 1500) != true) p = FileSystem.GetParent(p);
@@ -660,7 +663,9 @@ namespace WinXplorer.ViewModels
         {
             if (_watcher != null && string.Equals(_watcher.Path, path, StringComparison.OrdinalIgnoreCase)) return;
             _watcher?.Dispose(); _watcher = null;
-            if (path == FileSystem.ThisPC) return;
+            if (path == FileSystem.ThisPC) { _parentWatcher?.Dispose(); _parentWatcher = null; return; }
+            // a phone: no file system to watch – WinXplorer's own copies / deletes refresh it (ShellChanged)
+            if (ShellDevices.Is(path)) { _parentWatcher?.Dispose(); _parentWatcher = null; return; }
             WatchSelf(path);
             try
             {
@@ -692,6 +697,7 @@ namespace WinXplorer.ViewModels
         {
             if (ReadOnlyHere()) return;
             if (IsThisPC) return;
+            if (ShellDevices.Is(Path)) { FileOps.NewShellFolder(Path, _all.Select(i => i.Name)); return; }
             try
             {
                 var p = FileOps.CreateFolder(Path);
@@ -704,6 +710,7 @@ namespace WinXplorer.ViewModels
         {
             if (ReadOnlyHere()) return;
             if (IsThisPC) return;
+            if (ShellDevices.Is(Path)) { Notify.Show(Loc.T("NotOnDevice")); return; }
             try { var p = FileOps.CreateTextFile(Path); if (p != null) _ = LoadAndRename(p); }
             catch (Exception ex) { MessageBox.Show(ex.Message, "WinXplorer"); }
         }
@@ -712,6 +719,7 @@ namespace WinXplorer.ViewModels
         {
             if (ReadOnlyHere()) return;
             if (IsThisPC) return;
+            if (ShellDevices.Is(Path)) { Notify.Show(Loc.T("NotOnDevice")); return; }
             try { var p = NewFiles.Create(Path, ext); if (p != null) _ = LoadAndRename(p); }
             catch (Exception ex) { MessageBox.Show(ex.Message, "WinXplorer"); }
         }
@@ -732,8 +740,15 @@ namespace WinXplorer.ViewModels
         public void Focus() => RequestFocus?.Invoke();
         public void SelectAndFocus(string path) { RequestSelect?.Invoke(new[] { path }, true); RequestFocus?.Invoke(); }
 
+        /// <summary>A phone's folder changed through WinXplorer (no watcher can see it): reload it when it's the one on screen.</summary>
+        private void OnShellChanged(string dir)
+        {
+            if (dir == null || string.Equals(dir.TrimEnd('\\'), _path?.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) { _refreshTimer.Stop(); _refreshTimer.Start(); }
+        }
+
         public void Dispose()
         {
+            FileOps.ShellChanged -= OnShellChanged;
             _cts?.Cancel();
             _watcher?.Dispose();
             _parentWatcher?.Dispose();

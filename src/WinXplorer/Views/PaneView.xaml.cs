@@ -495,6 +495,7 @@ namespace WinXplorer.Views
         private void RenameOne(FileItem item)
         {
             if (item == null) return;
+            if (item.IsShell && item.IsDrive) return;   // a phone: named on the phone itself
             if (item.IsDrive) { RenameDrive(item); return; }
             int selLen = item.IsDirectory ? item.Name.Length : Path.GetFileNameWithoutExtension(item.Name).Length;
             if (RenameInPlace(item, selLen)) return;
@@ -639,6 +640,7 @@ namespace WinXplorer.Views
         private void OpenItem(FileItem item, bool newTab = false)
         {
             if (item == null) return;
+            if (item.IsShell && !item.IsDirectory) { FileOps.Open(item.FullPath); return; }   // a phone's file: Windows copies it over and opens it
             if (item.IsDirectory)
             {
                 if (newTab) MainWindow.Instance.OpenInNewTab(item.FullPath);
@@ -726,7 +728,7 @@ namespace WinXplorer.Views
             _deferSelect = false;
             // click on the name of the only selected item (not a double click): rename after a pause, like Explorer
             _slowRenameArmed = e.ClickCount == 1 && _downItem != null && Keyboard.Modifiers == ModifierKeys.None && lb.SelectedItems.Count == 1
-                && lb.SelectedItem == _downItem && e.OriginalSource is TextBlock tb && tb.Text == _downItem.Name && !_vm.InArchive && !_downItem.IsDrive;
+                && lb.SelectedItem == _downItem && e.OriginalSource is TextBlock tb && (tb.Text == _downItem.Name || tb.Text == _downItem.DisplayName) && !_vm.InArchive && !_downItem.IsDrive;
             if (e.ClickCount > 1) _slowRename?.Stop();
             if (_downItem == null)
             {
@@ -786,7 +788,9 @@ namespace WinXplorer.Views
                 ClearDropTarget();
                 return;
             }
-            var data = new DataObject(DataFormats.FileDrop, paths);
+            // from a phone: Windows' own data object (Explorer and other programs can only take phone files through it)
+            var data = paths.Any(ShellDevices.Is) ? ShellDevices.DataObject(paths) is object sd ? new DataObject(sd) : null : new DataObject(DataFormats.FileDrop, paths);
+            if (data == null) return;
             try { DragDrop.DoDragDrop(lb, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link); }
             catch { }
             ClearDropTarget();
@@ -897,7 +901,7 @@ namespace WinXplorer.Views
                 case "QuickView" when AppState.Settings.SpaceOpensViewer:
                     var f = _vm.FirstSelected;
                     // a folder shows what's inside it, without opening it
-                    if (f != null && !f.IsDrive) { MainWindow.Instance.ShowViewer(_vm, f); e.Handled = true; }
+                    if (f != null && !f.IsDrive && !f.IsShell) { MainWindow.Instance.ShowViewer(_vm, f); e.Handled = true; }
                     break;
                 case "Menu":
                     ShowContextMenu(KeyboardAnchor()); e.Handled = true; break;
@@ -914,6 +918,19 @@ namespace WinXplorer.Views
         }
 
         // ================= drag & drop target =================
+        private static IDataObject _droppedData;
+        private static string[] _droppedPaths;
+
+        /// <summary>What is being dragged: file paths, or (from a phone, here or in Explorer) the items' shell names.</summary>
+        public static string[] Dropped(IDataObject data)
+        {
+            if (data == null) return null;
+            if (data.GetDataPresent(DataFormats.FileDrop)) return data.GetData(DataFormats.FileDrop) as string[];
+            if (ReferenceEquals(data, _droppedData)) return _droppedPaths;   // asked on every mouse move: read once
+            _droppedData = data;
+            return _droppedPaths = ShellDevices.FromData(data);
+        }
+
         public static DragDropEffects DropEffectFor(DragEventArgs e, string targetDir)
         {
             var allowed = e.AllowedEffects;
@@ -924,7 +941,7 @@ namespace WinXplorer.Views
             else if (e.KeyStates.HasFlag(DragDropKeyStates.ShiftKey)) want = DragDropEffects.Move;
             else
             {
-                var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+                var files = Dropped(e.Data);
                 var srcRoot = files?.Length > 0 ? Path.GetPathRoot(files[0]) : null;
                 var dstRoot = Path.GetPathRoot(targetDir ?? "");
                 want = string.Equals(srcRoot, dstRoot, StringComparison.OrdinalIgnoreCase) ? DragDropEffects.Move : DragDropEffects.Copy;
@@ -957,9 +974,9 @@ namespace WinXplorer.Views
         {
             e.Handled = true;
             ClearDropTarget();
-            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) { e.Effects = DragDropEffects.None; return; }
+            var files = Dropped(e.Data);
+            if (files == null) { e.Effects = DragDropEffects.None; return; }
             var target = DropTarget(e, out var container);
-            var files = e.Data.GetData(DataFormats.FileDrop) as string[];
             if (target == null || files == null || files.Any(f => string.Equals(f.TrimEnd('\\'), target.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)))
             { e.Effects = DragDropEffects.None; return; }
             e.Effects = DropEffectFor(e, target);
@@ -977,8 +994,9 @@ namespace WinXplorer.Views
             e.Handled = true;
             var target = DropTarget(e, out _);
             ClearDropTarget();
-            if (target == null || e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
+            if (target == null || Dropped(e.Data) is not string[] files) return;
             var eff = DropEffectFor(e, target);
+            if (eff == DragDropEffects.Link && (ShellDevices.Is(target) || files.Any(ShellDevices.Is))) eff = DragDropEffects.Copy;
             if (eff == DragDropEffects.Link) { FileOps.CreateShortcuts(files, target); return; }
             // changed one's mind and let go in the same folder: nothing to do, the selection stays
             if (eff == DragDropEffects.Move && FileOps.AllIn(files, target)) return;
@@ -1015,7 +1033,9 @@ namespace WinXplorer.Views
         {
             var list = new List<Crumb> { new(Loc.T("ThisPC"), FileSystem.ThisPC) };
             var path = _vm.Path;
-            if (!string.IsNullOrEmpty(path))
+            if (ShellDevices.Is(path))
+                foreach (var (n, p) in ShellDevices.Chain(path)) list.Add(new(n, p));
+            else if (!string.IsNullOrEmpty(path))
             {
                 var root = Path.GetPathRoot(path) ?? path;
                 list.Add(new(FileSystem.DisplayName(root), root));
@@ -1054,6 +1074,18 @@ namespace WinXplorer.Views
                         ((MenuItem)cm.Items[^1]).Click += (_, _) => _vm.Navigate(dn);
                     }
                 }
+                else if (ShellDevices.Is(p))
+                {
+                    var folderIcon = IconService.FolderIcon;
+                    foreach (var d in ShellDevices.List(p, AppState.Settings.ShowHidden, default).Where(i => i.IsDirectory).Take(400))
+                    {
+                        var target = d.FullPath;
+                        var mi = new MenuItem { Header = d.Name, Icon = new Image { Source = folderIcon, Width = 16, Height = 16 } };
+                        mi.Click += (_, _) => _vm.Navigate(target);
+                        cm.Items.Add(mi);
+                    }
+                    if (cm.Items.Count == 0) cm.Items.Add(new MenuItem { Header = Loc.T("NoSubfolders"), IsEnabled = false });
+                }
                 else
                 {
                     var hidden = AppState.Settings.ShowHidden;
@@ -1083,7 +1115,7 @@ namespace WinXplorer.Views
         private void Crumb_DragOver(object sender, DragEventArgs e)
         {
             var p = (string)((FrameworkElement)sender).Tag;
-            e.Effects = string.IsNullOrEmpty(p) || !e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.None : DropEffectFor(e, p);
+            e.Effects = string.IsNullOrEmpty(p) || Dropped(e.Data) == null ? DragDropEffects.None : DropEffectFor(e, p);
             e.Handled = true;
         }
 
@@ -1091,7 +1123,7 @@ namespace WinXplorer.Views
         {
             var p = (string)((FrameworkElement)sender).Tag;
             e.Handled = true;
-            if (string.IsNullOrEmpty(p) || e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
+            if (string.IsNullOrEmpty(p) || Dropped(e.Data) is not string[] files) return;
             var eff = DropEffectFor(e, p);
             if (eff == DragDropEffects.Link) { FileOps.CreateShortcuts(files, p); return; }
             FileOps.CopyOrMove(files, p, eff == DragDropEffects.Move);

@@ -18,6 +18,8 @@ namespace WinXplorer
         public System.Windows.Point? ScreenPos;
         public string Split, Right;
         public bool OpenSettings;
+        /// <summary>A second window reopened after a restart / update: all its tabs, saved in this file.</summary>
+        public string TabsFile;
         /// <summary>Window rectangle (WPF units) and maximized state, from a restored session.</summary>
         public System.Windows.Rect? Bounds;
         public bool Maximized;
@@ -39,6 +41,7 @@ namespace WinXplorer
                     case "--split" when i + 1 < args.Length: o.Split = args[++i]; break;
                     case "--right" when i + 1 < args.Length: o.Right = Unwrap(args[++i]); break;
                     case "--settings": o.OpenSettings = true; break;
+                    case "--tabs-file" when i + 1 < args.Length: o.TabsFile = args[++i]; break;
                     case "--bounds" when i + 1 < args.Length:
                         var b = args[++i].Split(',');
                         var inv = System.Globalization.CultureInfo.InvariantCulture;
@@ -142,7 +145,7 @@ namespace WinXplorer
 
             FileIcons.Archive();   // the archive icon is drawn once here (WPF drawing wants the UI thread)
             var opt = StartOptions.Parse(e.Args);
-            if (opt.Path != null && opt.Split == null && opt.ScreenPos == null && opt.Bounds == null && !opt.OpenSettings && WinXplorer.MainWindow.ActivateExisting(opt.Path))
+            if (opt.TabsFile == null && opt.Path != null && opt.Split == null && opt.ScreenPos == null && opt.Bounds == null && !opt.OpenSettings && WinXplorer.MainWindow.ActivateExisting(opt.Path))
             {
                 Shutdown();
                 return;

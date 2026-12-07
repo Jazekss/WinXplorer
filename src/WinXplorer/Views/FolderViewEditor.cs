@@ -139,19 +139,102 @@ namespace WinXplorer.Views
         }
 
         // ---------------- the page ----------------
+        private bool _isNew;
+
         private void Build(bool isNew)
         {
+            _isNew = isNew;
+            Rebuild();
+        }
+
+        /// <summary>The whole page again (a different layout shows its own settings).</summary>
+        private void Rebuild()
+        {
+            _cts?.Cancel();
+            _page.Children.Clear();
+            _projects.Children.Clear();
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
             var bar = SaveBar(); DockPanel.SetDock(bar, Dock.Right); head.Children.Add(bar);
             head.Children.Add(new TextBlock { Text = Loc.T("WxvEditorTitle"), FontSize = 24, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
             _page.Children.Add(head);
-            _page.Children.Add(Dim(isNew ? Loc.T("WxvEditorNew") : Loc.F("WxvEditorFile", _file)).With(t => t.Margin = new Thickness(0, 0, 0, 8)));
+            _page.Children.Add(Dim(_isNew ? Loc.T("WxvEditorNew") : Loc.F("WxvEditorFile", _file)).With(t => t.Margin = new Thickness(0, 0, 0, 8)));
 
             Header(Loc.T("WxvSecGeneral"));
             Card("", Loc.T("WxvTitle"), null, Input(_v.Title, s => _v.Title = s));
             Card("", Loc.T("WxvSubtitle"), Loc.T("WxvSubtitleDesc"), Input(_v.Subtitle, s => _v.Subtitle = string.IsNullOrWhiteSpace(s) ? null : s));
             Card("", Loc.T("WxvEnabled"), Loc.T("WxvEnabledDesc"), Switch(_v.Enabled, b => _v.Enabled = b));
 
+            // what kind of page: projects as cards, a picture / video gallery, documents, games
+            Header(Loc.T("WxvSecLayout"));
+            var kinds = new StackPanel();
+            kinds.Children.Add(Chips("layout", new[] { ("cards", Loc.T("WxvLayoutCards")), ("media", Loc.T("WxvLayoutMedia")), ("documents", Loc.T("WxvLayoutDocs")), ("games", Loc.T("WxvLayoutGames")) },
+                _v.Layout ?? "cards", s => { if (_v.Layout == s) return; _v.Layout = s; Dispatcher.BeginInvoke(new Action(Rebuild)); }));
+            kinds.Children.Add(Dim(Loc.T(_v.Layout switch { "media" => "WxvLayoutMediaDesc", "documents" => "WxvLayoutDocsDesc", "games" => "WxvLayoutGamesDesc", _ => "WxvLayoutCardsDesc" })).With(t => t.Margin = new Thickness(0, 10, 0, 0)));
+            WideCard("", Loc.T("WxvLayout"), null, kinds);
+
+            switch (_v.Layout)
+            {
+                case "media": BuildMedia(); break;
+                case "documents": BuildDocuments(); break;
+                case "games": BuildGames(); break;
+                default: BuildCards(); break;
+            }
+            var bottom = SaveBar(); bottom.Margin = new Thickness(0, 18, 0, 0);
+            _page.Children.Add(bottom);
+        }
+
+        private FrameworkElement PatternBox(string value, Action<string> set, bool withSubfolders = false)
+        {
+            var sp = new StackPanel { Orientation = Orientation.Horizontal };
+            sp.Children.Add(Input(value, set, 420));
+            if (withSubfolders)
+            {
+                var subs = new CheckBox { Content = Loc.T("WxvGroupSub"), IsChecked = _v.IncludeSubfolders, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                subs.SetResourceReference(ForegroundProperty, "FgBrush");
+                subs.Click += (_, _) => _v.IncludeSubfolders = subs.IsChecked == true;
+                sp.Children.Add(subs);
+            }
+            return sp;
+        }
+
+        private FrameworkElement Slide(double min, double max, double value, double step, Func<double, string> text, Action<double> set)
+        {
+            var sp = new StackPanel { Orientation = Orientation.Horizontal };
+            var t = Tb(text(value), 13).With(x => { x.Width = 56; x.TextAlignment = TextAlignment.Right; x.VerticalAlignment = VerticalAlignment.Center; });
+            var s = new Slider { Minimum = min, Maximum = max, Value = value, Width = 200, IsSnapToTickEnabled = true, TickFrequency = step, VerticalAlignment = VerticalAlignment.Center };
+            s.ValueChanged += (_, _) => { set(s.Value); t.Text = text(s.Value); };
+            sp.Children.Add(s); sp.Children.Add(t);
+            return sp;
+        }
+
+        private void BuildMedia()
+        {
+            Header(Loc.T("WxvSecMedia"));
+            WideCard("", Loc.T("WxvMediaFiles"), Loc.T("WxvMediaFilesDesc"), PatternBox(_v.MediaPattern, s => _v.MediaPattern = s));
+            WideCard("", Loc.T("WxvThumbsAt"), null, Chips("thumbs", new[] { ("bottom", Loc.T("WxvAtBottom")), ("left", Loc.T("WxvAtLeft")), ("right", Loc.T("WxvAtRight")), ("none", Loc.T("WxvAtNone")) }, _v.ThumbsAt, s => _v.ThumbsAt = s));
+            WideCard("", Loc.T("WxvFoldersAt"), Loc.T("WxvFoldersAtDesc"), Chips("folders", new[] { ("left", Loc.T("WxvAtLeft")), ("right", Loc.T("WxvAtRight")), ("none", Loc.T("WxvAtNone")) }, _v.FoldersAt, s => _v.FoldersAt = s));
+            Card("", Loc.T("WxvAutoPlay"), Loc.T("WxvAutoPlayDesc"), Switch(_v.AutoPlay, b => _v.AutoPlay = b));
+        }
+
+        private void BuildDocuments()
+        {
+            Header(Loc.T("WxvSecDocs"));
+            WideCard("", Loc.T("WxvDocFiles"), Loc.T("WxvDocFilesDesc"), PatternBox(_v.DocPattern, s => _v.DocPattern = s));
+            WideCard("", Loc.T("WxvTreeAt"), null, Chips("tree", new[] { ("left", Loc.T("WxvAtLeft")), ("right", Loc.T("WxvAtRight")) }, _v.TreeAt, s => _v.TreeAt = s));
+            Card("", Loc.T("WxvHoverPreview"), Loc.T("WxvHoverPreviewDesc"), Switch(_v.HoverPreview, b => _v.HoverPreview = b));
+            Card("", Loc.T("WxvHoverDelay"), null, Slide(0.5, 3, Math.Clamp(_v.HoverDelay, 0.5, 3), 0.5, x => x.ToString("0.0") + " s", x => _v.HoverDelay = x));
+        }
+
+        private void BuildGames()
+        {
+            Header(Loc.T("WxvSecGames"));
+            WideCard("", Loc.T("WxvGameFiles"), Loc.T("WxvGameFilesDesc"), PatternBox(_v.GamePattern, s => _v.GamePattern = s, withSubfolders: true));
+            Card("", Loc.T("WxvTileSize"), null, Slide(100, 260, Math.Clamp(_v.TileSize, 100, 260), 10, x => ((int)x) + " px", x => _v.TileSize = (int)x));
+            Card("", Loc.T("WxvHoverColor"), Loc.T("WxvHoverColorDesc"), Switch(_v.HoverColor, b => _v.HoverColor = b));
+        }
+
+        private void BuildCards()
+        {
             Header(Loc.T("WxvSecContent"));
             var pattern = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
             pattern.Children.Add(Input(_v.FilePattern, s => _v.FilePattern = s, 360));
@@ -167,6 +250,7 @@ namespace WinXplorer.Views
             WideCard("", Loc.T("WxvSource"), Loc.T("WxvSourceDesc"), sourceBody);
 
             Header(Loc.T("WxvSecLook"));
+            WideCard("", Loc.T("WxvDesign"), Loc.T("WxvDesignDesc"), Chips("design", new[] { ("classic", Loc.T("WxvDesignCards")), ("list", Loc.T("WxvDesignList")) }, _v.Design ?? "classic", s => _v.Design = s));
             var cols = new StackPanel { Orientation = Orientation.Horizontal };
             var colText = Tb(_v.Columns.ToString(), 13).With(t => { t.Width = 28; t.TextAlignment = TextAlignment.Right; t.VerticalAlignment = VerticalAlignment.Center; });
             var slider = new Slider { Minimum = 1, Maximum = 12, Value = _v.Columns, Width = 200, IsSnapToTickEnabled = true, TickFrequency = 1, VerticalAlignment = VerticalAlignment.Center };
@@ -197,8 +281,6 @@ namespace WinXplorer.Views
             Header(Loc.T("WxvSecProjects"));
             _page.Children.Add(Dim(Loc.T("WxvProjectsDesc")).With(t => t.Margin = new Thickness(0, 0, 0, 8)));
             _page.Children.Add(_projects);
-            var bottom = SaveBar(); bottom.Margin = new Thickness(0, 18, 0, 0);
-            _page.Children.Add(bottom);
             Rescan();
         }
 

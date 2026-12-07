@@ -21,6 +21,13 @@ namespace WinXplorer.Services
         public int Version { get; set; } = 1;
 
         public bool Enabled { get; set; } = true;
+        /// <summary>
+        /// cards = projects / pictures as cards (the first kind of view) · media = one big picture or video with thumbnails and
+        /// the folders beside it · documents = a tree of folders and documents with a preview · games = shortcuts as tiles.
+        /// </summary>
+        public string Layout { get; set; } = "cards";
+        /// <summary>Cards: classic = cards in a grid · list = one wide row per project.</summary>
+        public string Design { get; set; } = "classic";
         public string Title { get; set; }
         public string Subtitle { get; set; }
 
@@ -50,6 +57,30 @@ namespace WinXplorer.Services
         public bool WebButton { get; set; } = true;
         /// <summary>{rel} = the project's path inside this folder (with /), {name} = its folder name.</summary>
         public string UrlTemplate { get; set; } = "http://localhost/{rel}/";
+
+        // ---- media ----
+        public string MediaPattern { get; set; } = "*.jpg;*.jpeg;*.png;*.webp;*.gif;*.bmp;*.heic;*.heif;*.avif;*.tif;*.tiff;*.mp4;*.m4v;*.mov;*.wmv;*.avi;*.mkv;*.webm;*.3gp";
+        /// <summary>Where the thumbnails are: bottom · left · right · none.</summary>
+        public string ThumbsAt { get; set; } = "bottom";
+        /// <summary>Where the folders (with pictures / videos) are listed: left · right · none.</summary>
+        public string FoldersAt { get; set; } = "left";
+        /// <summary>A video starts by itself when it is shown (off: Space plays it).</summary>
+        public bool AutoPlay { get; set; }
+
+        // ---- documents ----
+        public string DocPattern { get; set; } = "*.pdf;*.doc;*.docx;*.docm;*.rtf;*.odt;*.xls;*.xlsx;*.xlsm;*.csv;*.ods;*.ppt;*.pptx;*.odp;*.txt;*.md;*.xps;*.epub";
+        /// <summary>Where the tree is: left · right.</summary>
+        public string TreeAt { get; set; } = "left";
+        /// <summary>A small preview when the mouse rests on a document in the tree.</summary>
+        public bool HoverPreview { get; set; } = true;
+        public double HoverDelay { get; set; } = 1.5;
+
+        // ---- games ----
+        public string GamePattern { get; set; } = "*.lnk;*.url;*.exe;*.appref-ms";
+        /// <summary>Tile width in pixels.</summary>
+        public int TileSize { get; set; } = 150;
+        /// <summary>The tile takes on the icon's colour while the mouse is on it.</summary>
+        public bool HoverColor { get; set; } = true;
 
         /// <summary>Per project / file, by its path relative to the view's folder.</summary>
         public Dictionary<string, WxvItem> Items { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -280,7 +311,49 @@ namespace WinXplorer.Services
             return null;
         }
 
-        /// <summary>A first guess for a new view: projects, projects in categories, or a gallery – from what the folder holds.</summary>
+        /// <summary>Files matching a ";"-separated list of masks (one folder, or with its subfolders).</summary>
+        public static List<FileInfo> Files(string dir, string pattern, bool subfolders, int max = 20000)
+        {
+            var masks = (pattern ?? "*.*").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var opt = new EnumerationOptions { RecurseSubdirectories = subfolders, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
+            var list = new List<FileInfo>();
+            try
+            {
+                foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*", opt))
+                {
+                    if (f.Name.Equals(FileName, StringComparison.OrdinalIgnoreCase) || f.FullName.Contains("\\" + AssetDir + "\\")) continue;
+                    if (!masks.Any(m => System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(m, f.Name))) continue;
+                    list.Add(f);
+                    if (list.Count >= max) break;
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        /// <summary>The folder and every subfolder (to a depth) that holds files matching the masks – the media view's folder list.</summary>
+        public static List<(string path, int depth, int count)> FoldersWith(string root, string pattern, int maxDepth = 6)
+        {
+            var masks = (pattern ?? "*.*").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var result = new List<(string, int, int)>();
+            void Walk(DirectoryInfo d, int depth)
+            {
+                if (result.Count > 2000) return;
+                int n = 0;
+                try { n = d.EnumerateFiles().Count(f => masks.Any(m => System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(m, f.Name))); } catch { }
+                int at = result.Count;
+                result.Add((d.FullName, depth, n));
+                if (depth < maxDepth) foreach (var s in Subdirs(d)) Walk(s, depth + 1);
+                // a folder with nothing in it and nothing below it is left out (the view's own folder always stays)
+                if (n == 0 && depth > 0 && result.Count == at + 1) result.RemoveAt(at);
+            }
+            Walk(new DirectoryInfo(root), 0);
+            return result;
+        }
+
+        public static IEnumerable<DirectoryInfo> SubfoldersOf(string dir) => Subdirs(new DirectoryInfo(dir));
+
+        /// <summary>A first guess for a new view: projects, projects in categories, a gallery, documents or games – from what the folder holds.</summary>
         public static WxvView Detect(string folder)
         {
             var v = new WxvView { Title = Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } n ? n : folder };
@@ -288,6 +361,14 @@ namespace WinXplorer.Services
             {
                 var root = new DirectoryInfo(folder);
                 var subs = Subdirs(root).ToList();
+                var files = root.EnumerateFiles().Take(400).ToList();
+                int Count(HashSet<string> set) => files.Count(f => set.Contains(f.Extension.ToLowerInvariant()));
+                int shortcuts = files.Count(f => f.Extension.ToLowerInvariant() is ".lnk" or ".url" or ".appref-ms");
+                int docs = files.Count(f => f.Extension.ToLowerInvariant() is ".pdf" or ".doc" or ".docx" or ".xls" or ".xlsx" or ".ppt" or ".pptx" or ".odt" or ".ods" or ".rtf" or ".txt" or ".md" or ".csv");
+                int media = Count(FileTypes.Image) + Count(FileTypes.Video);
+                if (shortcuts >= 3 && shortcuts * 2 >= files.Count) { v.Layout = "games"; v.ShowStats = false; return v; }
+                if (media >= 6 && media * 2 >= files.Count && Count(FileTypes.Video) > 0) { v.Layout = "media"; v.ShowStats = false; return v; }
+                if (docs >= 4 && docs * 2 >= files.Count) { v.Layout = "documents"; v.ShowStats = false; return v; }
                 int images = root.EnumerateFiles().Take(400).Count(f => FileTypes.Image.Contains(f.Extension.ToLowerInvariant()));
                 if (images >= 6 && images > subs.Count * 2) { v.Source = "files"; v.ShowStats = false; v.WebButton = false; v.CardStyle = "hover"; v.ShowCreated = false; v.ShowAge = false; return v; }
                 // a folder whose subfolders mostly hold only folders (no project files) groups projects in categories

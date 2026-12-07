@@ -20,6 +20,8 @@ Control Panel and Recycle Bin stay with Windows. Switch it off – or uninstall 
 
 ## What's new in 0.2
 
+- **0.2.4: phones and cameras** – a connected phone shows under This PC; browse it and copy, move, drag, delete or rename files to and from it
+- **0.2.4: more folder views** – *Pictures & video* (one big picture, thumbnails, arrows / side zones, Space plays video), *Documents* (tree + preview, hover preview) and *Games* (shortcut tiles that glow in the icon's colour)
 - **Folder views (`view.wxv`)** – turn a folder into a page of project cards with logos, categories, stats, "Done" marks and an *Open in browser* button, or into a picture gallery
 - **Context menu builder** – every menu side by side, drag commands, apps and Windows items in; copy / paste a whole menu to another one
 - **Own folder / file picker** with your sidebar, back / forward (also the mouse buttons), icon sizes with picture thumbnails

@@ -181,10 +181,22 @@ namespace WinXplorer.Services
             catch { return GetPathIcon(path, large); }
         }
 
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHGetFileInfoW")]
+        private static extern IntPtr SHGetFileInfoPidl(IntPtr pidl, uint attr, ref Native.SHFILEINFO info, uint size, uint flags);
+        private const uint SHGFI_PIDL = 0x8;
+
         private static ImageSource FromShell(string path, uint attr, uint flags)
         {
             var info = new Native.SHFILEINFO();
-            var r = Native.SHGetFileInfoW(path, attr, ref info, (uint)Marshal.SizeOf(info), flags);
+            IntPtr r;
+            if (ShellDevices.Is(path))
+            {
+                // a phone: no file path, only a shell name
+                if (ShellDevices.SHParseDisplayName(path, IntPtr.Zero, out var pidl, 0, out _) != 0 || pidl == IntPtr.Zero) return null;
+                try { r = SHGetFileInfoPidl(pidl, 0, ref info, (uint)Marshal.SizeOf(info), flags | SHGFI_PIDL); }
+                finally { ShellDevices.ILFree(pidl); }
+            }
+            else r = Native.SHGetFileInfoW(path, attr, ref info, (uint)Marshal.SizeOf(info), flags);
             if (r == IntPtr.Zero || info.hIcon == IntPtr.Zero) return null;
             try
             {
@@ -211,6 +223,7 @@ namespace WinXplorer.Services
 
         public static string GetTypeName(FileItem f)
         {
+            if (f.IsShell && f.IsDrive) return Loc.T("PortableDevice");
             if (f.IsDrive)
             {
                 try

@@ -28,6 +28,7 @@ namespace WinXplorer
 
         private readonly DispatcherTimer _previewTimer;
         private readonly DispatcherTimer _deviceTimer;
+        private bool _volumeChanged;
         private PaneViewModel _watchedPane;
 
         public static readonly DependencyProperty TabWidthProperty =
@@ -51,7 +52,8 @@ namespace WinXplorer
             DataContext = VM;
             opt ??= new StartOptions();
             var startPath = opt.Path;
-            _isSecondary = startPath != null;
+            var savedTabs = opt.TabsFile != null ? OpenWindows.LoadTabs(opt.TabsFile) : default;
+            _isSecondary = startPath != null || savedTabs.tabs is { Count: > 0 };
             AppState.ExtraWindowSaves = _isSecondary;
 
             var icon = App.LoadAppIcon();
@@ -86,13 +88,20 @@ namespace WinXplorer
             _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(110) };
             _previewTimer.Tick += (_, _) => { _previewTimer.Stop(); UpdatePreview(); };
             _deviceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
-            _deviceTimer.Tick += (_, _) =>
+            _deviceTimer.Tick += async (_, _) =>
             {
                 _deviceTimer.Stop();
+                bool volumes = _volumeChanged;
+                _volumeChanged = false;
+                // a phone / camera has no drive letter: Windows only says "devices changed" – look whether one came or went
+                var before = ShellDevices.Signature(ShellDevices.Known);
+                var now = ShellDevices.Signature(await System.Threading.Tasks.Task.Run(ShellDevices.Devices));
+                if (!volumes && now == before) return;
                 VM.Sidebar.Rebuild();
                 foreach (var p in VM.AllPanes.ToList())
                     if (p.IsThisPC) p.Refresh();
             };
+            _deviceTimer.Start();   // phones already plugged in when WinXplorer starts
 
             SidebarCol.Width = new GridLength(Math.Max(0, s.SidebarWidth));
             ApplyPreviewVisibility();
@@ -119,7 +128,13 @@ namespace WinXplorer
             _toastTimer.Tick += (_, _) => { _toastTimer.Stop(); Toast.Visibility = Visibility.Collapsed; };
             Notify.Message += ShowToast;
 
-            if (startPath != null)
+            if (savedTabs.tabs is { Count: > 0 })
+            {
+                // a second window reopened after a restart / update: all its tabs, as they were
+                foreach (var t in savedTabs.tabs) VM.NewTab(t.Left, false, -1, t);
+                VM.SelectedTab = VM.Tabs[Math.Clamp(savedTabs.selected, 0, VM.Tabs.Count - 1)];
+            }
+            else if (startPath != null)
             {
                 var saved = opt.Split != null && opt.Split != "none" ? new SavedTab { Left = startPath, Right = opt.Right ?? startPath, Split = opt.Split } : null;
                 VM.NewTab(startPath, true, -1, saved);
@@ -131,6 +146,9 @@ namespace WinXplorer
             }
             else VM.NewTab(FileSystem.ThisPC);
             if (opt.OpenSettings) VM.OpenSettings();
+            // the installer reads which windows / tabs are open (to close them and reopen them as they were)
+            OpenWindows.Track(() => VM.Tabs.Where(t => !t.IsSettings).Select(t => (t.Title, t.Primary.Path ?? "", t == VM.SelectedTab)).ToList());
+            Closed += (_, _) => OpenWindows.Stop();
 
             SourceInitialized += OnSourceInitialized;
             StateChanged += (_, _) => UpdateMaxState();
@@ -202,9 +220,12 @@ namespace WinXplorer
                 }
                 else
                 {
-                    var t = VM.SelectedTab is { IsSettings: false } st ? st : VM.Tabs.FirstOrDefault(x => !x.IsSettings);
-                    if (t == null) return IntPtr.Zero;
-                    line = StartOptions.Build(t.Primary.Path, null, t.IsSplit ? t.Split : null, t.Secondary?.Path);
+                    // every tab of this window, not only the one in front
+                    var tabs = VM.Tabs.Where(x => !x.IsSettings).ToList();
+                    if (tabs.Count == 0) return IntPtr.Zero;
+                    var file = OpenWindows.SaveTabs(tabs.Select(x => x.Save()).ToList(), Math.Max(0, tabs.IndexOf(VM.SelectedTab)));
+                    var t = VM.SelectedTab is { IsSettings: false } st ? st : tabs[0];
+                    line = file != null ? "--tabs-file \"" + file + "\"" : StartOptions.Build(t.Primary.Path, null, t.IsSplit ? t.Split : null, t.Secondary?.Path);
                     if (!b.IsEmpty) line += FormattableString.Invariant($" --bounds {b.Left:0},{b.Top:0},{b.Width:0},{b.Height:0}") + (max ? ",max" : "");
                 }
                 using var m = new System.Threading.Mutex(false, "WinXplorer.Restore");
@@ -238,8 +259,11 @@ namespace WinXplorer
 
         private IntPtr DeviceHook(IntPtr hwnd, int msg, IntPtr w, IntPtr l, ref bool handled)
         {
-            if (msg == 0x0219 /*WM_DEVICECHANGE*/ && (w.ToInt32() == 0x8000 || w.ToInt32() == 0x8004))
-            { _deviceTimer.Stop(); _deviceTimer.Start(); }
+            if (msg == 0x0219 /*WM_DEVICECHANGE*/ && (w.ToInt32() is 0x8000 or 0x8004 or 0x0007 /*DBT_DEVNODES_CHANGED: phones*/))
+            {
+                if (w.ToInt32() != 0x0007) _volumeChanged = true;
+                _deviceTimer.Stop(); _deviceTimer.Start();
+            }
             return IntPtr.Zero;
         }
 

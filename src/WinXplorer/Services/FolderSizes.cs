@@ -26,7 +26,7 @@ namespace WinXplorer.Services
             var todo = new List<FileItem>();
             foreach (var i in items)
             {
-                if (!i.IsDirectory || i.IsDrive || i.InArchive || i.FullPath.StartsWith(@"\\")) continue;
+                if (!i.IsDirectory || i.IsDrive || i.InArchive || i.IsShell || i.FullPath.StartsWith(@"\\")) continue;
                 if (Cache.TryGetValue(i.FullPath, out var c) && DateTime.UtcNow - c.at < TimeSpan.FromMinutes(10)) i.SetDirSize(c.size, c.partial);
                 else todo.Add(i);
             }

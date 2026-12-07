@@ -44,7 +44,7 @@ namespace WinXplorer.Views
             if (item == _hoverItem && (_hoverShown != null || _hoverTimer.IsEnabled)) return;
             HideHover();
             _hoverItem = item;
-            if (item == null || item.IsDrive || Window.GetWindow(this)?.IsActive != true) return;
+            if (item == null || item.IsDrive || item.IsShell || Window.GetWindow(this)?.IsActive != true) return;
             _hoverScreen = PointToScreen(e.GetPosition(this));
             _hoverTimer.Start();
         }

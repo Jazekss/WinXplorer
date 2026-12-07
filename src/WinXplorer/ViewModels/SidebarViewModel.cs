@@ -96,6 +96,13 @@ namespace WinXplorer.ViewModels
                             Items.Add(item);
                             _ = FillDrive(item, d);
                         }
+                        // phones / cameras plugged in (found in the background when devices change)
+                        foreach (var dev in ShellDevices.Known)
+                            Items.Add(new SidebarItem
+                            {
+                                Data = e, Kind = e.Kind, Path = dev.FullPath, IsDrive = true, Name = dev.Name, ToolTip = dev.Name,
+                                Icon = IconService.GetPathIcon(dev.FullPath),
+                            });
                         break;
                 }
             }

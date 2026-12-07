@@ -31,8 +31,15 @@ namespace WinXplorer.Models
         public double ItemOpacity => FileOps.IsCut(FullPath) ? 0.4 : IsHidden ? 0.55 : 1.0;
         public void RefreshOpacity() => OnPropertyChanged(nameof(ItemOpacity));
 
-        public string DisplayName => IsDirectory || AppState.Settings.ShowExtensions || string.IsNullOrEmpty(Extension)
-            ? Name : Path.GetFileNameWithoutExtension(Name);
+        /// <summary>On a phone / camera (portable device): FullPath is a shell name, not a file path.</summary>
+        public bool IsShell { get; init; }
+
+        /// <summary>
+        /// The name in the list. Shortcuts never show ".lnk" / ".url" (the arrow on the icon already says it, like
+        /// Explorer) – the rename box still gets the whole name.
+        /// </summary>
+        public string DisplayName => IsDirectory || string.IsNullOrEmpty(Extension) ? Name
+            : Extension is ".lnk" or ".url" || !AppState.Settings.ShowExtensions ? Path.GetFileNameWithoutExtension(Name) : Name;
 
         private string _typeName;
         public string TypeName => _typeName ??= IconService.GetTypeName(this);

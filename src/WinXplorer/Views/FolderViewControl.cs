@@ -19,11 +19,8 @@ namespace WinXplorer.Views
     /// A folder shown through its view.wxv: title, numbers, and the projects (or pictures) as cards – instead of the
     /// file list. The bar on top opens the plain folder or the view's settings.
     /// </summary>
-    public sealed class FolderViewControl : UserControl
+    public sealed class FolderViewControl : WxvPage
     {
-        public event Action<string, bool> OpenFolder;   // path, new tab
-        public event Action OpenPlain, OpenEditor;
-
         private readonly string _folder, _file;
         private readonly WxvView _v;
         private readonly StackPanel _body = new();
@@ -33,24 +30,13 @@ namespace WinXplorer.Views
         private static readonly SemaphoreSlim _decoders = new(4);
         private static readonly ConcurrentDictionary<string, ImageSource> _thumbs = new(StringComparer.OrdinalIgnoreCase);
 
-        public FolderViewControl(string folder, string file, WxvView v)
+        public FolderViewControl(string folder, string file, WxvView v) : base(folder, file, v)
         {
             _folder = folder; _file = file; _v = v;
-            Focusable = true;
-            SetResourceReference(BackgroundProperty, "ContentBrush");
-            SetResourceReference(ForegroundProperty, "FgBrush");
             _status.SetResourceReference(TextBlock.ForegroundProperty, "FgDimBrush");
 
             // ---- header: title, subtitle; plain folder + settings on the right ----
-            var head = new DockPanel();
-            var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
-            tools.Children.Add(ToolBtn("", Loc.T("WxvOpenPlain"), () => OpenPlain?.Invoke()));
-            tools.Children.Add(ToolBtn("", Loc.T("WxvSettings"), () => OpenEditor?.Invoke()));
-            DockPanel.SetDock(tools, Dock.Right); head.Children.Add(tools);
-            var titles = new StackPanel();
-            titles.Children.Add(new TextBlock { Text = string.IsNullOrWhiteSpace(v.Title) ? FileSystem.DisplayName(folder) : v.Title, FontSize = 26, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-            if (!string.IsNullOrWhiteSpace(v.Subtitle)) titles.Children.Add(Dim(v.Subtitle, 13).With(t => t.Margin = new Thickness(0, 2, 0, 0)));
-            head.Children.Add(titles);
+            var head = Header();
 
             var top = new StackPanel { Margin = new Thickness(28, 20, 28, 6) };
             top.Children.Add(head);
@@ -65,24 +51,6 @@ namespace WinXplorer.Views
             _body.Children.Add(_status);
             Loaded += (_, _) => Reload();
             Unloaded += (_, _) => _cts?.Cancel();
-        }
-
-        private static TextBlock Dim(string text, double size = 12)
-        {
-            var t = new TextBlock { Text = text, FontSize = size, TextWrapping = TextWrapping.Wrap };
-            t.SetResourceReference(TextBlock.ForegroundProperty, "FgDimBrush");
-            return t;
-        }
-
-        private Button ToolBtn(string glyph, string text, Action a)
-        {
-            var b = new Button { Style = (Style)FindResource("SubtleBtn"), Margin = new Thickness(6, 0, 0, 0), ToolTip = text };
-            var sp = new StackPanel { Orientation = Orientation.Horizontal };
-            sp.Children.Add(new TextBlock { Text = glyph, Style = (Style)FindResource("Glyph"), FontSize = 14, Margin = new Thickness(0, 0, 8, 0) });
-            sp.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
-            b.Content = sp;
-            b.Click += (_, _) => a();
-            return b;
         }
 
         // ---------------- content ----------------
@@ -149,6 +117,14 @@ namespace WinXplorer.Views
                     hp.Children.Add(h); hp.Children.Add(cnt.With(c => c.VerticalAlignment = VerticalAlignment.Bottom).With(c => c.Margin = new Thickness(0, 0, 0, 8)));
                     _body.Children.Add(hp);
                 }
+                if (_v.Design == "list")
+                {
+                    // one wide row per project: picture, name and dates, the browser button
+                    var rows = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
+                    foreach (var e in Sorted(g)) rows.Children.Add(Row(e));
+                    _body.Children.Add(rows);
+                    continue;
+                }
                 var grid = new UniformGrid { Columns = Math.Clamp(_v.Columns, 1, 12), Margin = new Thickness(0, 4, 0, 0) };
                 foreach (var e in Sorted(g)) grid.Children.Add(Card(e));
                 _body.Children.Add(grid);
@@ -167,6 +143,62 @@ namespace WinXplorer.Views
             sp.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
             b.Child = sp;
             _stats.Children.Add(b);
+        }
+
+        // ---------------- one row (list design) ----------------
+        private FrameworkElement Row(WxvEntry e)
+        {
+            var item = _v.Item(e.Rel);
+            bool done = item?.Done == true;
+            bool web = _v.WebButton && FolderViews.IsWeb(_v, e);
+            var row = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Margin = new Thickness(6, 3, 6, 3), Padding = new Thickness(10, 8, 12, 8), Cursor = Cursors.Hand };
+            row.SetResourceReference(Border.BackgroundProperty, "BarBrush");
+            row.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(e.IsFile ? 96 : 64) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var img = new Image { Width = e.IsFile ? 88 : 48, Height = e.IsFile ? 60 : 48, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, Opacity = done ? 0.55 : 1 };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            var src = FolderViews.ResolveImage(_folder, item?.Image) ?? e.ImagePath;
+            if (src == null) img.Source = IconService.GetLargeIcon(new Models.FileItem { Name = e.FolderName, FullPath = e.Path, IsDirectory = true }, 256);
+            else _ = LoadThumb(src, img);
+            g.Children.Add(img);
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 12, 0) };
+            var name = new StackPanel { Orientation = Orientation.Horizontal };
+            name.Children.Add(new TextBlock { Text = FolderViews.TitleOf(_v, e), FontWeight = FontWeights.SemiBold, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis });
+            if (done)
+            {
+                var badge = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(7, 1, 8, 2), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Background = new SolidColorBrush(Color.FromRgb(0x10, 0x89, 0x3E)) };
+                badge.Child = new TextBlock { Text = Loc.T("WxvDone"), Foreground = Brushes.White, FontSize = 11 };
+                name.Children.Add(badge);
+            }
+            text.Children.Add(name);
+            var meta = new List<string>();
+            if (!string.IsNullOrEmpty(e.Category)) meta.Add(e.Category);
+            if (_v.ShowCreated) meta.Add(Loc.F("WxvCreated", e.Created.ToString("d")));
+            if (_v.ShowAge) meta.Add(Loc.F("WxvDays", Math.Max(0, (int)(DateTime.Now - e.Created).TotalDays)));
+            if (_v.ShowModified) meta.Add(Loc.F("WxvModified", e.Modified.ToString("d")));
+            if (meta.Count > 0) text.Children.Add(Dim(string.Join("  ·  ", meta), 11.5).With(t => t.Margin = new Thickness(0, 3, 0, 0)));
+            Grid.SetColumn(text, 1); g.Children.Add(text);
+            if (web)
+            {
+                var url = FolderViews.UrlOf(_v, e);
+                var wb = new Button { Style = (Style)FindResource("SubtleBtn"), ToolTip = url, Cursor = Cursors.Arrow, VerticalAlignment = VerticalAlignment.Center };
+                var wsp = new StackPanel { Orientation = Orientation.Horizontal };
+                wsp.Children.Add(new TextBlock { Text = "", Style = (Style)FindResource("Glyph"), FontSize = 12, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+                wsp.Children.Add(new TextBlock { Text = Loc.T("WxvBrowser"), FontSize = 12 });
+                wb.Content = wsp;
+                wb.Click += (_, a) => { a.Handled = true; OpenUrl(url); };
+                Grid.SetColumn(wb, 2); g.Children.Add(wb);
+            }
+            row.Child = g;
+            row.MouseEnter += (_, _) => row.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+            row.MouseLeave += (_, _) => row.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
+            row.MouseLeftButtonUp += (_, a) => { if (a.ChangedButton == MouseButton.Left) Open(e, Keyboard.Modifiers.HasFlag(ModifierKeys.Control)); };
+            row.MouseUp += (_, a) => { if (a.ChangedButton == MouseButton.Middle) Open(e, true); };
+            row.MouseRightButtonUp += (_, a) => { a.Handled = true; Menu(e, web); };
+            return row;
         }
 
         // ---------------- one card ----------------
@@ -261,7 +293,7 @@ namespace WinXplorer.Views
         private void Open(WxvEntry e, bool newTab)
         {
             if (e.IsFile) FileOps.Open(e.Path);
-            else OpenFolder?.Invoke(e.Path, newTab);
+            else RaiseOpenFolder(e.Path, newTab);
         }
 
         private static void OpenUrl(string url)
@@ -276,7 +308,7 @@ namespace WinXplorer.Views
             cm.Items.Add(MainWindow.MI(Loc.T("Open"), "", () => Open(e, false)));
             if (!e.IsFile) cm.Items.Add(MainWindow.MI(Loc.T("OpenNewTab"), "", () => Open(e, true)));
             if (web) cm.Items.Add(MainWindow.MI(Loc.T("WxvBrowser"), "", () => OpenUrl(FolderViews.UrlOf(_v, e))));
-            if (e.IsFile) cm.Items.Add(MainWindow.MI(Loc.T("OpenLocation"), "", () => OpenFolder?.Invoke(Path.GetDirectoryName(e.Path), false)));
+            if (e.IsFile) cm.Items.Add(MainWindow.MI(Loc.T("OpenLocation"), "", () => RaiseOpenFolder(Path.GetDirectoryName(e.Path), false)));
             cm.Items.Add(new Separator());
             if (!e.IsFile)
             {
@@ -284,7 +316,7 @@ namespace WinXplorer.Views
                 cm.Items.Add(MainWindow.MI(Loc.T(done ? "WxvMarkActive" : "WxvMarkDone"), "", () => { _v.EnsureItem(e.Rel).Done = !done; SaveAndReload(); }));
             }
             cm.Items.Add(MainWindow.MI(Loc.T("WxvHide"), "", () => { _v.EnsureItem(e.Rel).Hidden = true; SaveAndReload(); }));
-            cm.Items.Add(MainWindow.MI(Loc.T("WxvSettings"), "", () => OpenEditor?.Invoke()));
+            cm.Items.Add(MainWindow.MI(Loc.T("WxvSettings"), "", RaiseOpenEditor));
             cm.IsOpen = true;
         }
 

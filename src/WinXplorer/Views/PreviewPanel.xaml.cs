@@ -288,6 +288,18 @@ namespace WinXplorer.Views
                 ShowMessage(Loc.T("ArchiveFolder"), "\uE8B7");
                 return;
             }
+            if (item.IsShell || ShellDevices.Is(item.FullPath))
+            {
+                // on a phone: what the shell says about it; the file itself is only read when it is opened or copied
+                HeaderIcon.Source = item.Icon; HeaderName.Text = item.IsDirectory && pane != null && item.FullPath == pane.Path ? pane.Title : item.Name; HeaderType.Text = item.IsDirectory ? "" : item.TypeName;
+                if (!item.IsDirectory)
+                {
+                    Add(Loc.T("Size"), $"{FileItem.FormatSize(item.Size)}  ({item.Size:N0} {Loc.T("Bytes")})");
+                    if (item.Modified != DateTime.MinValue) Add(Loc.T("ColModified"), Fmt(item.Modified));
+                }
+                ShowMessage(Loc.T("OnDevicePreview"), "");
+                return;
+            }
             HeaderIcon.Source = IconService.GetPathIcon(item.FullPath, true) ?? item.Icon;
             HeaderName.Text = item.Name;
             HeaderType.Text = item.TypeName;

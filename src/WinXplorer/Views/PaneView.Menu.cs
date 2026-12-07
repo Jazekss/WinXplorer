@@ -25,6 +25,13 @@ namespace WinXplorer.Views
             var sel = _vm.Selected.ToList();
             List<FileItem> group = null;
             string parent = _vm.Path;
+            // a phone (or a phone in This PC): Windows' own menu – it knows how to copy, delete, rename there
+            if (ShellDevices.Is(_vm.Path) || sel.Any(s => s.IsShell))
+            {
+                var g = sel.Count > 0 ? sel.Where(s => s.IsShell).ToList() : null;
+                ShowWindowsMenu(g is { Count: > 0 } ? g : null, sel.Count > 0 && _vm.IsThisPC ? ShellDevices.ThisPcId : _vm.Path, x, y, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+                return;
+            }
             if (sel.Count > 0)
             {
                 // the shell menu needs items from one folder
@@ -57,6 +64,27 @@ namespace WinXplorer.Views
             var main = MainWindow.Instance;
             var hwnd = main.Hwnd;
             var custom = new List<ShellContextMenu.CustomItem>();
+            if (group != null && group.Any(g => g.IsShell))
+            {
+                // on a phone: only what works there; the rest is Windows' own menu
+                var one = group.Count == 1 ? group[0] : null;
+                if (one != null && one.IsDirectory)
+                {
+                    custom.Add(new(Loc.T("OpenNewTab"), () => main.OpenInNewTab(one.FullPath, true)));
+                    custom.Add(new(Loc.T("OpenOtherPane"), () => main.OpenInOtherPane(_vm, one.FullPath)));
+                }
+                ShellContextMenu.Show(hwnd, group.Select(g => g.FullPath).ToArray(), parent, custom, verb => InterceptVerb(verb, group), x, y, extended);
+                return;
+            }
+            if (group == null && ShellDevices.Is(_vm.Path))
+            {
+                var here = _vm.Path;
+                custom.Add(new(Loc.T("Refresh"), () => _vm.Refresh()));
+                custom.Add(new(Loc.T("NewFolder"), () => _vm.NewFolder()));
+                if (FileOps.CanPaste()) custom.Add(new(Loc.T("Paste"), () => FileOps.Paste(here)));
+                ShellContextMenu.Show(hwnd, null, here, custom, verb => InterceptVerb(verb, null), x, y, extended);
+                return;
+            }
             if (group != null)
             {
                 var one = group.Count == 1 ? group[0] : null;
