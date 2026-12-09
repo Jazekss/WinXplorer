@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
@@ -452,6 +452,21 @@ namespace WinXplorer.Views
             var donate = new StackPanel { Orientation = Orientation.Horizontal };
             donate.Children.Add(Btn(Loc.T("Donate") + " ☕", () => FileOps.OpenUrl(AppState.DonateUrl), "", true));
             WideCard("", Loc.T("DonateTitle"), Loc.T("DonateDesc"), donate);
+
+            // updates: checked now and then; a found one is told about once, then a pulsing button stays
+            var upd = new StackPanel { Orientation = Orientation.Horizontal };
+            upd.Children.Add(Btn(Loc.T("UpdateCheckNow"), async () =>
+            {
+                try
+                {
+                    var i = await UpdateCheck.CheckNow();
+                    if (i != null) UpdateWindow.ShowFor(Window.GetWindow(this), i);
+                    else Notify.Show(Loc.T("UpdateNone"));
+                }
+                catch (Exception ex) { Notify.Show(Loc.T("UpdateFailed") + " " + ex.Message); }
+            }));
+            upd.Children.Add(Switch(AppState.Settings.CheckUpdates, v => { AppState.Settings.CheckUpdates = v; AppState.Save(); if (v) UpdateCheck.Start(); }).With(c => c.Margin = new Thickness(12, 0, 0, 0)));
+            Card("", Loc.T("UpdateSetting"), Loc.T("UpdateSettingDesc"), upd);
 
             Header(Loc.T("SetTools"));
             Card("", Loc.T("OpenSettingsFolder"), AppState.DataDir, Btn(Loc.T("Open"), () => FileOps.Open(AppState.DataDir)));

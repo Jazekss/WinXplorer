@@ -192,7 +192,8 @@ namespace WinXplorer.Services
             if (ShellDevices.Is(path))
             {
                 // a phone: no file path, only a shell name
-                if (ShellDevices.SHParseDisplayName(path, IntPtr.Zero, out var pidl, 0, out _) != 0 || pidl == IntPtr.Zero) return null;
+                var pidl = ShellDevices.Pidl(path);
+                if (pidl == IntPtr.Zero) return null;
                 try { r = SHGetFileInfoPidl(pidl, 0, ref info, (uint)Marshal.SizeOf(info), flags | SHGFI_PIDL); }
                 finally { ShellDevices.ILFree(pidl); }
             }

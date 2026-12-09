@@ -152,6 +152,10 @@ namespace WinXplorer.ViewModels
 
         private bool _groupByDate;
         /// <summary>Details view split into Today / Yesterday / Earlier this week … (by date modified).</summary>
+        private bool _viewHidesSidebar;
+        /// <summary>The folder's view (view.wxv) is showing and wants the window's navigation pane hidden.</summary>
+        public bool ViewHidesSidebar { get => _viewHidesSidebar; set => Set(ref _viewHidesSidebar, value); }
+
         public bool GroupByDate { get => _groupByDate; set { if (Set(ref _groupByDate, value)) { ApplyView(true); SaveFolderView(); } } }
         public string Title => FileSystem.DisplayName(Path ?? "");
         public bool IsThisPC => Path == FileSystem.ThisPC;

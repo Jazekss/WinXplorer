@@ -37,6 +37,7 @@ namespace WinXplorer.Services
                             if ((attrs & SFGAO_FILESYSTEM) != 0 || (attrs & SFGAO_FOLDER) == 0) continue;
                             var parsing = Name(it, SIGDN_DESKTOPABSOLUTEPARSING);
                             if (parsing == null || !parsing.Contains(@"\\?\")) continue;   // devices only (not network places, Linux…)
+                            Remember(parsing, it);
                             list.Add(new FileItem
                             {
                                 Name = Name(it, SIGDN_NORMALDISPLAY) ?? parsing, FullPath = parsing,
@@ -74,6 +75,7 @@ namespace WinXplorer.Services
                         bool dir = (attrs & SFGAO_FOLDER) != 0 && (attrs & SFGAO_STREAM) == 0;
                         var parsing = Name(it, SIGDN_DESKTOPABSOLUTEPARSING);
                         if (parsing == null) continue;
+                        Remember(parsing, it);
                         string name = dir ? Name(it, SIGDN_NORMALDISPLAY) : Str(it, PKEY_FileName) ?? Name(it, SIGDN_PARENTRELATIVEEDITING) ?? Name(it, SIGDN_NORMALDISPLAY);
                         list.Add(new FileItem
                         {
@@ -170,8 +172,15 @@ namespace WinXplorer.Services
                         {
                             if (SHGetNameFromIDList(full, SIGDN_DESKTOPABSOLUTEPARSING, out var p) == 0 && p != IntPtr.Zero)
                             {
-                                result.Add(Marshal.PtrToStringUni(p));
+                                var name = Marshal.PtrToStringUni(p);
                                 Marshal.FreeCoTaskMem(p);
+                                result.Add(name);
+                                if (Is(name))
+                                {
+                                    var pb = new byte[ILGetSize(full)];
+                                    Marshal.Copy(full, pb, 0, pb.Length);
+                                    lock (_pidls) _pidls[name] = pb;
+                                }
                             }
                         }
                         finally { ILFree(full); }
@@ -193,7 +202,7 @@ namespace WinXplorer.Services
             try
             {
                 foreach (var p in paths)
-                    if (SHParseDisplayName(p, IntPtr.Zero, out var pidl, 0, out _) == 0 && pidl != IntPtr.Zero) pidls.Add(pidl);
+                    if (Pidl(p) is var pidl && pidl != IntPtr.Zero) pidls.Add(pidl);
                 if (pidls.Count == 0) return null;
                 if (SHCreateShellItemArrayFromIDLists((uint)pidls.Count, pidls.ToArray(), out var arr) != 0 || arr == IntPtr.Zero) return null;
                 try
@@ -213,7 +222,8 @@ namespace WinXplorer.Services
         /// <summary>Opens it with its program, like a double-click in Explorer (Windows copies a phone's file over first).</summary>
         public static void Open(string path)
         {
-            if (SHParseDisplayName(path, IntPtr.Zero, out var pidl, 0, out _) != 0 || pidl == IntPtr.Zero) return;
+            var pidl = Pidl(path);
+            if (pidl == IntPtr.Zero) return;
             try
             {
                 var info = new SHELLEXECUTEINFO
@@ -244,11 +254,79 @@ namespace WinXplorer.Services
 
         private static IShellItem2 Item(string path)
         {
-            var iid = typeof(IShellItem2).GUID;
-            SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out var p);
-            var it = (IShellItem2)Marshal.GetObjectForIUnknown(p);
-            Marshal.Release(p);
-            return it;
+            var pidl = Pidl(path);
+            if (pidl == IntPtr.Zero) throw new DirectoryNotFoundException(path);
+            try
+            {
+                var iid = typeof(IShellItem2).GUID;
+                Marshal.ThrowExceptionForHR(SHCreateItemFromIDList(pidl, ref iid, out var p));
+                var it = (IShellItem2)Marshal.GetObjectForIUnknown(p);
+                Marshal.Release(p);
+                return it;
+            }
+            finally { ILFree(pidl); }
+        }
+
+        // A phone's storage ("…\SID-{20001,,32207896576}") and what is on it can't always be found again from its name
+        // (Windows answers "value does not fall within the expected range"), so the shell's own id of everything seen is kept.
+        private static readonly Dictionary<string, byte[]> _pidls = new(StringComparer.OrdinalIgnoreCase);
+
+        private static void Remember(string path, IShellItem2 it)
+        {
+            try
+            {
+                if (SHGetIDListFromObject(it, out var pidl) != 0 || pidl == IntPtr.Zero) return;
+                try
+                {
+                    var bytes = new byte[ILGetSize(pidl)];
+                    Marshal.Copy(pidl, bytes, 0, bytes.Length);
+                    lock (_pidls) { if (_pidls.Count > 20000) _pidls.Clear(); _pidls[path] = bytes; }
+                }
+                finally { ILFree(pidl); }
+            }
+            catch { }
+        }
+
+        /// <summary>The shell id of a device path (free it with ILFree); IntPtr.Zero when it can't be found.</summary>
+        internal static IntPtr Pidl(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return IntPtr.Zero;
+            byte[] b;
+            lock (_pidls) _pidls.TryGetValue(path, out b);
+            if (b != null)
+            {
+                var m = Marshal.AllocCoTaskMem(b.Length);
+                Marshal.Copy(b, 0, m, b.Length);
+                return m;
+            }
+            if (SHParseDisplayName(path, IntPtr.Zero, out var pidl, 0, out _) == 0 && pidl != IntPtr.Zero) return pidl;
+            if (!Is(path)) return IntPtr.Zero;
+            // walk down from the nearest folder that is known, looking at what each one holds
+            int cut = path.LastIndexOf('\\');
+            if (cut <= ThisPcId.Length) return IntPtr.Zero;
+            var parent = path[..cut];
+            try
+            {
+                Sta(() =>
+                {
+                    foreach (var (it, _) in Children(parent))
+                    {
+                        try
+                        {
+                            var p = Name(it, SIGDN_DESKTOPABSOLUTEPARSING);
+                            if (p != null) Remember(p, it);
+                        }
+                        finally { Marshal.ReleaseComObject(it); }
+                    }
+                    return 0;
+                }, 20000);
+            }
+            catch { }
+            lock (_pidls) _pidls.TryGetValue(path, out b);
+            if (b == null) return IntPtr.Zero;
+            var mm = Marshal.AllocCoTaskMem(b.Length);
+            Marshal.Copy(b, 0, mm, b.Length);
+            return mm;
         }
 
         private static IEnumerable<(IShellItem2 item, uint attrs)> Children(string path)
@@ -384,5 +462,8 @@ namespace WinXplorer.Services
         [DllImport("shell32.dll")] private static extern int SHGetNameFromIDList(IntPtr pidl, uint sigdn, out IntPtr ppszName);
         [DllImport("shell32.dll")] private static extern IntPtr ILCombine(IntPtr a, IntPtr b);
         [DllImport("shell32.dll")] internal static extern void ILFree(IntPtr pidl);
+        [DllImport("shell32.dll")] private static extern uint ILGetSize(IntPtr pidl);
+        [DllImport("shell32.dll")] private static extern int SHGetIDListFromObject([MarshalAs(UnmanagedType.IUnknown)] object punk, out IntPtr ppidl);
+        [DllImport("shell32.dll")] private static extern int SHCreateItemFromIDList(IntPtr pidl, ref Guid riid, out IntPtr ppv);
     }
 }

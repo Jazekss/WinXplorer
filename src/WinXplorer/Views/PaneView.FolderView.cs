@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
@@ -18,6 +18,7 @@ namespace WinXplorer.Views
         {
             ViewHost.Content = null;
             ViewHost.Visibility = Visibility.Collapsed;
+            if (_vm != null) _vm.ViewHidesSidebar = false;
         }
 
         /// <summary>Called when the folder changes: shows its view when it has one (and it is on), else the file list.</summary>
@@ -50,6 +51,8 @@ namespace WinXplorer.Views
             page.OpenFolder += (p, newTab) => { if (newTab) MainWindow.Instance.OpenInNewTab(p); else _vm.Navigate(p); };
             page.OpenPlain += () => { _plainPath = path; HideFolderView(); FocusList(); };
             page.OpenEditor += () => ShowFolderEditor(path, file, v, false);
+            page.SidebarChanged += h => _vm.ViewHidesSidebar = h;
+            _vm.ViewHidesSidebar = v.HideSidebar;
             ViewHost.Content = page;
             ViewHost.Visibility = Visibility.Visible;
         }
@@ -57,6 +60,7 @@ namespace WinXplorer.Views
         private void ShowFolderEditor(string path, string file, WxvView v, bool isNew)
         {
             var ed = new FolderViewEditor(path, file, v, isNew);
+            _vm.ViewHidesSidebar = false;
             ed.Saved += () =>
             {
                 var saved = FolderViews.Load(file);

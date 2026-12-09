@@ -83,6 +83,7 @@ namespace WinXplorer
         {
             // Never show "There is no disk in the drive" system dialogs while browsing.
             Interop.Native.SetErrorMode(0x0001 | 0x8000);
+            Views.TextBoxClicks.Register();
 
             // background index crawl (started by the file manager; exits when done, so its memory is freed)
             if (e.Args.Length > 0 && e.Args[0] == "--build-index")
@@ -153,6 +154,7 @@ namespace WinXplorer
             var win = new MainWindow(opt);
             MainWindow = win;
             win.Show();
+            Services.UpdateCheck.Start();
             SearchIndex.Start();
             ExplorerWatch.Start();
             new System.Threading.Thread(() =>

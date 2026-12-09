@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 
 namespace WinXplorer.Models
 {
@@ -93,6 +93,11 @@ namespace WinXplorer.Models
         public bool HoverAutoPlay { get; set; } = true;
         /// <summary>Quick view (Space): video and audio start playing at once.</summary>
         public bool QuickViewAutoPlay { get; set; } = true;
+        /// <summary>Look now and then whether a newer WinXplorer is out.</summary>
+        public bool CheckUpdates { get; set; } = true;
+        /// <summary>The newest version already told about (its window shows once; later only the pulsing button).</summary>
+        public string UpdateAnnounced { get; set; }
+        public System.DateTime LastUpdateCheck { get; set; }
         /// <summary>Double-click / Enter on a picture opens WinXplorer's viewer instead of the default app.</summary>
         public bool ImagesOpenInViewer { get; set; } = true;
         /// <summary>Double-click on a zip / 7z / rar opens it like a folder.</summary>

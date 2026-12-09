@@ -154,7 +154,7 @@ namespace WinXplorer.Views
             {
                 case nameof(PaneViewModel.Items):
                 case nameof(PaneViewModel.ViewMode):
-                case nameof(PaneViewModel.IconSize) when _vm.GroupByDate && _vm.IsIcons && _tilesGrouped != (_vm.IconSize <= GroupMaxIcon):
+                case nameof(PaneViewModel.IconSize) when _vm.GroupByDate && _vm.IsIcons && _tilesGrouped != CanGroupTiles:
                 case nameof(PaneViewModel.GroupByDate):
                     BindItems(); break;
                 case nameof(PaneViewModel.Path):
@@ -206,7 +206,7 @@ namespace WinXplorer.Views
             }
             active.Visibility = Visibility.Visible;
             // small icons are grouped too: the groups are stacked, each one wraps its icons (bigger icons stay ungrouped – too heavy)
-            bool groupTiles = active == Tiles && _vm.GroupByDate && !_vm.IsThisPC && _vm.IconSize <= GroupMaxIcon;
+            bool groupTiles = active == Tiles && _vm.GroupByDate && !_vm.IsThisPC && CanGroupTiles;
             _tilesPanel ??= Tiles.ItemsPanel;
             _tilesGrouped = groupTiles;
             var wantPanel = groupTiles ? StackedGroups : _tilesPanel;
@@ -227,8 +227,13 @@ namespace WinXplorer.Views
 
         private void ItemsChanged(object sender, NotifyCollectionChangedEventArgs e) => UpdateEmpty();
 
-        /// <summary>Largest icon size that is still grouped by date (Small icons).</summary>
+        /// <summary>Largest icon size that is always grouped by date (Small icons).</summary>
         public const int GroupMaxIcon = 64;
+        /// <summary>
+        /// Bigger icons are grouped too (like Explorer) – a group's icons are all made at once, so very big folders stay
+        /// ungrouped at big sizes to keep them fast.
+        /// </summary>
+        private bool CanGroupTiles => _vm.IconSize <= GroupMaxIcon || _vm.Items.Count <= 2500;
         private ItemsPanelTemplate _tilesPanel;
         private bool _tilesGrouped;
         private static ItemsPanelTemplate _stacked;

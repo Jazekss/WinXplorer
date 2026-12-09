@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
@@ -190,8 +190,9 @@ namespace WinXplorer.Views
             DropHandler();
             Img.Source = null;
             Code.Document.Text = "";
-            ImageFrame.Visibility = CodeFrame.Visibility = ArchiveFrame.Visibility = MediaHost.Visibility = HandlerFrame.Visibility = Visibility.Collapsed;
+            ImageFrame.Visibility = CodeFrame.Visibility = ArchiveFrame.Visibility = MediaHost.Visibility = HandlerFrame.Visibility = DocFrame.Visibility = Visibility.Collapsed;
             ArchiveFrame.Child = null;
+            DocView.Document = null;
             MessagePanel.Visibility = Visibility.Visible;
             Message.Text = Loc.T("SelectToPreview");
             MessageGlyph.Text = "";
@@ -212,6 +213,8 @@ namespace WinXplorer.Views
             MediaHost.Visibility = el == MediaHost ? Visibility.Visible : Visibility.Collapsed;
             HandlerFrame.Visibility = el == HandlerFrame ? Visibility.Visible : Visibility.Collapsed;
             if (el != HandlerFrame) DropHandler();
+            DocFrame.Visibility = el == DocFrame ? Visibility.Visible : Visibility.Collapsed;
+            if (el != DocFrame) DocView.Document = null;
             MessagePanel.Visibility = el == MessagePanel ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -540,7 +543,8 @@ namespace WinXplorer.Views
             if (ct.IsCancellationRequested) return;
             // the side panel shows documents as their thumbnail or icon next to the details – Space opens the full preview
             if (!_quick) { await ShowThumbOrIcon(path, ct); return; }
-            // Word documents on a PC without Office: their text
+            // Word / Excel / PowerPoint on a PC without their previewer: WinXplorer reads them itself
+            if (clsid == null && OfficeRender.Handles(ext) && await ShowOffice(path, ct)) return;
             if (clsid == null && ext is ".docx" or ".docm" && await ShowDocxText(path, ct)) return;
             // Illustrator files are PDF inside: the PDF previewer shows them in full quality
             if (clsid == null && ext is ".ai" or ".ait") clsid = PreviewHandlerHost.HandlerFor(".pdf");
@@ -553,7 +557,7 @@ namespace WinXplorer.Views
                 {
                     if (_handlerHost != h || ct.IsCancellationRequested) return;
                     DropHandler();
-                    _ = ext is ".docx" or ".docm" ? DocxOrThumb(path, ct) : ShowThumbOrHex(path, ct);
+                    _ = OfficeRender.Handles(ext) ? OfficeOrThumb(path, ct) : ShowThumbOrHex(path, ct);
                 };
                 _handlerHost = h;
                 HandlerFrame.Child = h;
@@ -563,10 +567,40 @@ namespace WinXplorer.Views
             await ShowThumbOrHex(path, ct);
         }
 
-        private async Task DocxOrThumb(string path, CancellationToken ct)
+        private async Task OfficeOrThumb(string path, CancellationToken ct)
         {
+            if (await ShowOffice(path, ct) || ct.IsCancellationRequested) return;
             if (!await ShowDocxText(path, ct) && !ct.IsCancellationRequested) await ShowThumbOrHex(path, ct);
         }
+
+        /// <summary>Word / Excel / PowerPoint drawn by WinXplorer (text, tables, pictures, slides) – no Office needed.</summary>
+        private async Task<bool> ShowOffice(string path, CancellationToken ct)
+        {
+            var loaded = await Task.Run(() => OfficeRender.Load(path));
+            if (loaded == null || ct.IsCancellationRequested) return false;
+            var doc = OfficeRender.Build(loaded);
+            if (doc.Blocks.Count == 0) return false;
+            DocView.Document = doc;
+            ShowOnly(DocFrame);
+            return true;
+        }
+
+        /// <summary>
+        /// Documents view: the content takes the whole height – the details move out (into the page's "i" popup); the
+        /// returned element is them.
+        /// </summary>
+        public FrameworkElement DetachDetails()
+        {
+            QuickView = true;
+            if (Details.Parent is Panel p) p.Children.Remove(Details);
+            Details.MaxHeight = 460;
+            Details.Padding = new Thickness(14, 10, 12, 12);
+            InfoColumnCount = 1;
+            return Details;
+        }
+
+        /// <summary>The preview handler (Word, PDF…) – a separate window – is showing: popups over it need to know.</summary>
+        public bool HasInfo => _info.Count > 0;
 
         /// <summary>Side panel: the file's thumbnail if Windows has a real one, otherwise its big icon (never a hex dump).</summary>
         private async Task ShowThumbOrIcon(string path, CancellationToken ct)
@@ -748,12 +782,56 @@ namespace WinXplorer.Views
 
         private void StopMedia()
         {
+            ReportPlayed();
+            ResumePanel.Visibility = Visibility.Collapsed;
             _mediaTimer.Stop();
             try { Media.Stop(); Media.Close(); Media.Source = null; } catch { }
             _playing = false;
         }
 
         private int _videoRotation;
+        private readonly PlayClock _played = new();
+        private TimeSpan? _resumeAt;
+
+        /// <summary>Tells the resume list how far the video got – only after it really played a while (not when skimmed).</summary>
+        private void ReportPlayed()
+        {
+            try
+            {
+                if (!_hoverMode && Media.Source?.LocalPath is { } p && Media.NaturalDuration.HasTimeSpan && AudioGlyph.Visibility != Visibility.Visible)
+                    VideoResume.Report(p, Media.Position, Media.NaturalDuration.TimeSpan, _played.Seconds);
+            }
+            catch { }
+            _played.Reset();
+        }
+
+        private void ResumeYes_Click(object sender, RoutedEventArgs e)
+        {
+            ResumePanel.Visibility = Visibility.Collapsed;
+            if (_resumeAt is TimeSpan t) { Media.Position = t; if (!_playing) Play_Click(null, null); UpdateSeek(); }
+        }
+
+        private void ResumeNo_Click(object sender, RoutedEventArgs e)
+        {
+            ResumePanel.Visibility = Visibility.Collapsed;
+            if (Media.Source?.LocalPath is { } p) VideoResume.Forget(p);
+        }
+
+        private void Fullscreen_Click(object sender, RoutedEventArgs e)
+        {
+            if (Media.Source?.LocalPath is not { } p || AudioGlyph.Visibility == Visibility.Visible) return;
+            bool was = _playing;
+            var at = Media.Position;
+            if (_playing) Play_Click(null, null);
+            ReportPlayed();
+            ResumePanel.Visibility = Visibility.Collapsed;
+            var item = new MediaEntry { Path = p, Name = Path.GetFileName(p), IsVideo = true };
+            var fs = MediaFullscreen.Open(this, new[] { item }, 0, at, was);
+            // back here where the full screen stopped
+            Media.Position = fs.VideoPosition;
+            if (fs.VideoPlaying && !_playing) Play_Click(null, null);
+            UpdateSeek();
+        }
 
         /// <summary>Video / audio start playing as soon as they are open (hover preview).</summary>
         public bool AutoPlay { get; set; }
@@ -776,6 +854,15 @@ namespace WinXplorer.Views
                 if (miss is { } m2) AddAction("", Loc.T("GetCodec"), () => FileTypes.OpenStore(m2.storeId));
                 return;
             }
+            // left off half way last time: offer to go on (not in the hover popup)
+            ResumePanel.Visibility = Visibility.Collapsed;
+            _resumeAt = null;
+            if (!_hoverMode && AudioGlyph.Visibility != Visibility.Visible && Media.Source?.LocalPath is { } rp && VideoResume.Resume(rp) is TimeSpan rpos)
+            {
+                _resumeAt = rpos;
+                ResumeText.Text = Loc.F("ResumeAsk", VideoResume.Format(rpos));
+                ResumePanel.Visibility = Visibility.Visible;
+            }
             if (Media.NaturalDuration.HasTimeSpan)
                 _info.Insert(0, new InfoRow { Label = Loc.T("Duration"), Value = Media.NaturalDuration.TimeSpan.ToString(Media.NaturalDuration.TimeSpan.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss") });
             if (w > 0) _info.Insert(1, new InfoRow { Label = Loc.T("Dimensions"), Value = $"{w} × {h} px" });
@@ -784,6 +871,9 @@ namespace WinXplorer.Views
 
         private void Media_Ended(object sender, RoutedEventArgs e)
         {
+            if (!_hoverMode && Media.Source?.LocalPath is { } ep && Media.NaturalDuration.HasTimeSpan && AudioGlyph.Visibility != Visibility.Visible)
+                VideoResume.Ended(ep, Media.NaturalDuration.TimeSpan);
+            _played.Reset(); _played.Run(false);
             Media.Stop(); _playing = false; PlayGlyph.Text = ""; _mediaTimer.Stop(); UpdateSeek();
         }
 
@@ -811,10 +901,11 @@ namespace WinXplorer.Views
 
         private void Play_Click(object sender, RoutedEventArgs e)
         {
-            if (_playing) { Media.Pause(); _playing = false; PlayGlyph.Text = ""; _mediaTimer.Stop(); }
+            ResumePanel.Visibility = Visibility.Collapsed;   // played without answering: from the start
+            if (_playing) { _played.Run(false); Media.Pause(); _playing = false; PlayGlyph.Text = ""; _mediaTimer.Stop(); }
             else
             {
-                Media.Play(); _playing = true; PlayGlyph.Text = "\uE769"; _mediaTimer.Start();
+                Media.Play(); _playing = true; _played.Run(true); PlayGlyph.Text = "\uE769"; _mediaTimer.Start();
                 var path = Media.Source;
                 _ = System.Threading.Tasks.Task.Delay(2500).ContinueWith(_ => Dispatcher.BeginInvoke(() =>
                 {

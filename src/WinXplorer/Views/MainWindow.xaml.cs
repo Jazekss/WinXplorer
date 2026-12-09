@@ -155,7 +155,7 @@ namespace WinXplorer
             ThemeManager.ThemeChanged += () => ThemeManager.ApplyWindowFrame(Hwnd);
             Closing += OnClosing;
             PreviewKeyDown += OnPreviewKeyDown;
-            Activated += (_, _) => FileOps.ValidateCut();
+            Activated += (_, _) => { FileOps.ValidateCut(); _shellLink?.Activated(); };
             // the sidebar's frequent block follows the folders you open (refreshed when idle, not on every click)
             FolderUsage.Changed += () => Dispatcher.BeginInvoke(new Action(() => VM.Sidebar.RefreshFrequent()), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             FileOps.CutChanged += () => { foreach (var p in VM.AllPanes) foreach (var it in p.Items ?? new()) it.RefreshOpacity(); };
@@ -190,6 +190,33 @@ namespace WinXplorer
             ThemeManager.ApplyWindowFrame(Hwnd);
             AppState.DpiScale = VisualTreeHelper.GetDpi(this).DpiScaleX;
             UpdateMaxState();
+            // known to Windows like an Explorer window: "Show in folder" from other programs selects the file here
+            _shellLink = ShellWindowLink.Create(Hwnd);
+            if (_shellLink != null)
+            {
+                _shellLink.SelectRequested += path => Dispatcher.BeginInvoke(new Action(() => ShowInFolder(path)));
+                _shellLink.Update(VM.ActivePane?.Path);
+                Closed += (_, _) => { _shellLink?.Dispose(); _shellLink = null; };
+            }
+            // a newer version: the pulsing button (and once its window)
+            UpdateCheck.Found += OnUpdateFound;
+            Closed += (_, _) => UpdateCheck.Found -= OnUpdateFound;
+            if (UpdateCheck.Available != null) Dispatcher.BeginInvoke(new Action(OnUpdateFound), System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+
+        private ShellWindowLink _shellLink;
+
+        /// <summary>Opens the file's folder in the pane in front (if it isn't open already) and selects the file.</summary>
+        private void ShowInFolder(string path)
+        {
+            var pane = VM.ActivePane;
+            if (pane == null) return;
+            var dir = ShellDevices.Is(path) ? ShellDevices.Parent(path) : Path.GetDirectoryName(path);
+            if (dir == null) return;
+            if (string.Equals(pane.Path?.TrimEnd('\\'), dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) pane.SelectAndFocus(path);
+            else pane.Navigate(dir, true, path);
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Activate();
         }
 
         protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
@@ -292,7 +319,7 @@ namespace WinXplorer
             st.WinMaximized = WindowState == WindowState.Maximized;
             var b = RestoreBounds;
             if (!b.IsEmpty) { st.WinLeft = b.Left; st.WinTop = b.Top; st.WinWidth = b.Width; st.WinHeight = b.Height; }
-            st.SidebarWidth = SidebarCol.ActualWidth;
+            if (!_sidebarHidden) st.SidebarWidth = SidebarCol.ActualWidth;
             if (st.ShowPreview && !VM.IsSettingsActive) st.PreviewWidth = PreviewCol.ActualWidth;
             if (!_isSecondary) VM.SaveSession();
             AppState.Save(_isSecondary);
@@ -316,7 +343,22 @@ namespace WinXplorer
             SplitV.IsChecked = tab?.Split == "vertical";
             SplitH.IsChecked = tab?.Split == "horizontal";
             VM.Sidebar.UpdateCurrent(pane?.Path);
+            _shellLink?.Update(pane?.Path);
+            ApplyViewSidebar();
             Title = (pane?.Title ?? tab?.Title ?? "") + " - WinXplorer";
+        }
+
+        private bool _sidebarHidden;
+
+        /// <summary>A folder view (view.wxv) that asks for it hides the navigation pane while it is the active one.</summary>
+        private void ApplyViewSidebar()
+        {
+            bool hide = !VM.IsSettingsActive && VM.ActivePane?.ViewHidesSidebar == true;
+            if (hide == _sidebarHidden) return;
+            if (hide) AppState.Settings.SidebarWidth = SidebarCol.ActualWidth;
+            _sidebarHidden = hide;
+            SidebarCol.Width = hide ? new GridLength(0) : new GridLength(Math.Max(0, AppState.Settings.SidebarWidth));
+            SidebarSplitCol.Width = new GridLength(hide ? 0 : 5);
         }
 
         /// <summary>While the Settings tab is shown: sidebar lists the sections, file commands are disabled.</summary>
@@ -367,6 +409,7 @@ namespace WinXplorer
         private void ActivePane_PropertyChanged(object sender, PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(PaneViewModel.Path)) UpdateChrome();
+            else if (e.PropertyName == nameof(PaneViewModel.ViewHidesSidebar)) ApplyViewSidebar();
         }
 
         private void SchedulePreview()
@@ -401,7 +444,7 @@ namespace WinXplorer
 
         private void Splitter_DragCompleted(object sender, DragCompletedEventArgs e)
         {
-            AppState.Settings.SidebarWidth = SidebarCol.ActualWidth;
+            if (!_sidebarHidden) AppState.Settings.SidebarWidth = SidebarCol.ActualWidth;
             if (AppState.Settings.ShowPreview && PreviewCol.ActualWidth > 0) AppState.Settings.PreviewWidth = PreviewCol.ActualWidth;
         }
 
@@ -861,6 +904,25 @@ namespace WinXplorer
         }
         private void Terminal_Click(object s, RoutedEventArgs e) => FileOps.OpenTerminal(Pane?.Path);
         private void Donate_Click(object s, RoutedEventArgs e) => FileOps.OpenUrl(AppState.DonateUrl);
+
+        private void Update_Click(object s, RoutedEventArgs e) => UpdateWindow.ShowFor(this, UpdateCheck.Available);
+
+        /// <summary>A newer version was found: the pulsing button; the window only the first time for this version.</summary>
+        private void OnUpdateFound()
+        {
+            var info = UpdateCheck.Available;
+            if (info == null || !IsLoaded) return;
+            UpdateBtn.ToolTip = Loc.F("UpdateTitle", info.Version.ToString(3));
+            if (UpdateBtn.Visibility != Visibility.Visible)
+            {
+                UpdateBtn.Visibility = Visibility.Visible;
+                var pulse = new System.Windows.Media.Animation.DoubleAnimation(1, 0.35, TimeSpan.FromSeconds(1.6))
+                { AutoReverse = true, RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever, EasingFunction = new System.Windows.Media.Animation.SineEase() };
+                UpdateGlyph.BeginAnimation(OpacityProperty, pulse);
+            }
+            if (UpdateCheck.ShouldAnnounce(info) && (IsActive || Application.Current.Windows.OfType<MainWindow>().All(w => !w.IsActive)))
+                UpdateWindow.ShowFor(this, info);
+        }
 
         private void Split_Click(object sender, RoutedEventArgs e)
         {

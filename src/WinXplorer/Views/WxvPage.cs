@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,6 +18,8 @@ namespace WinXplorer.Views
     {
         public event Action<string, bool> OpenFolder;   // path, new tab
         public event Action OpenPlain, OpenEditor;
+        /// <summary>The view's "hide the navigation pane" was switched (true = hidden).</summary>
+        public event Action<bool> SidebarChanged;
 
         protected readonly string Folder, ViewFile;
         protected readonly WxvView V;
@@ -50,6 +52,11 @@ namespace WinXplorer.Views
         {
             var head = new DockPanel();
             var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+            // this view without the window's navigation pane (remembered in the view)
+            var side = new System.Windows.Controls.Primitives.ToggleButton { Style = (Style)FindResource("Toggle"), Width = 34, Height = 30, Margin = new Thickness(6, 0, 0, 0), IsChecked = !V.HideSidebar,
+                                                                           ToolTip = Loc.T("WxvSidebarTip"), Content = new TextBlock { Text = "", Style = (Style)FindResource("Glyph"), FontSize = 14 } };
+            side.Click += (_, _) => { V.HideSidebar = side.IsChecked != true; SaveView(); SidebarChanged?.Invoke(V.HideSidebar); };
+            tools.Children.Add(side);
             tools.Children.Add(ToolBtn("", Loc.T("WxvOpenPlain"), RaiseOpenPlain));
             tools.Children.Add(ToolBtn("", Loc.T("WxvSettings"), RaiseOpenEditor));
             DockPanel.SetDock(tools, Dock.Right); head.Children.Add(tools);

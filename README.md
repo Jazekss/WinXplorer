@@ -20,6 +20,11 @@ Control Panel and Recycle Bin stay with Windows. Switch it off – or uninstall 
 
 ## What's new in 0.2
 
+- **0.2.5: update notice** – a newer version is announced once, then only a softly pulsing download button stays in the toolbar (download and install, or open the page; Settings › About: check now / switch off)
+- **0.2.5: *Show in folder* from a browser** opens the folder in WinXplorer and selects the file
+- **0.2.5: video** – remembers where a video was left off (only after it really played a while) and offers to go on; watched videos get a tick; full screen for pictures and video, volume control
+- **0.2.5: folder views** – *Pictures & video*: files and folders in the side list (list / small / larger thumbnails), names on hover, full screen with the others along the bottom; *Documents*: Word, Excel and PowerPoint shown readable without Office, details behind an "i" button; *Games*: glow that follows the icon's shape, names on/off, own names and icons; every view can hide the navigation pane
+- **0.2.5:** group by date with large icons too, phone storage (internal / SD card) lists its files, double-click selects a word and triple-click all in rename
 - **0.2.4: phones and cameras** – a connected phone shows under This PC; browse it and copy, move, drag, delete or rename files to and from it
 - **0.2.4: more folder views** – *Pictures & video* (one big picture, thumbnails, arrows / side zones, Space plays video), *Documents* (tree + preview, hover preview) and *Games* (shortcut tiles that glow in the icon's colour)
 - **Folder views (`view.wxv`)** – turn a folder into a page of project cards with logos, categories, stats, "Done" marks and an *Open in browser* button, or into a picture gallery

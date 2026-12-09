@@ -66,7 +66,11 @@ namespace WinXplorer.Services
             try
             {
                 foreach (var p in paths)
-                    if (ShellDevices.SHParseDisplayName(p.Length > 3 ? p.TrimEnd('\\') : p, IntPtr.Zero, out var pidl, 0, out _) == 0 && pidl != IntPtr.Zero) pidls.Add(pidl);
+                {
+                    var pidl = ShellDevices.Is(p) ? ShellDevices.Pidl(p)
+                        : ShellDevices.SHParseDisplayName(p.Length > 3 ? p.TrimEnd('\\') : p, IntPtr.Zero, out var pp, 0, out _) == 0 ? pp : IntPtr.Zero;
+                    if (pidl != IntPtr.Zero) pidls.Add(pidl);
+                }
                 if (pidls.Count == 0) return false;
                 if (ShellDevices.SHCreateShellItemArrayFromIDLists((uint)pidls.Count, pidls.ToArray(), out arr) != 0 || arr == IntPtr.Zero) return false;
                 return work(arr);
@@ -99,9 +103,19 @@ namespace WinXplorer.Services
         private static IShellItem Item(string path)
         {
             var iid = typeof(IShellItem).GUID;
+            if (ShellDevices.Is(path))
+            {
+                var pidl = ShellDevices.Pidl(path);
+                if (pidl == IntPtr.Zero) throw new System.IO.DirectoryNotFoundException(path);
+                try { Marshal.ThrowExceptionForHR(SHCreateItemFromIDList(pidl, ref iid, out var it)); return it; }
+                finally { ShellDevices.ILFree(pidl); }
+            }
             SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out var item);
             return item;
         }
+
+        [DllImport("shell32.dll")]
+        private static extern int SHCreateItemFromIDList(IntPtr pidl, ref Guid riid, out IShellItem item);
 
         // ---------------- interop ----------------
         private static readonly Guid CLSID_FileOperation = new("3ad05575-8857-4850-9277-11b85bdb8e09");

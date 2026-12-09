@@ -284,6 +284,10 @@
                     </ToggleButton>
                     <Button Style="{StaticResource IconBtn}" Click="Terminal_Click" ToolTip="{v:T TerminalTip}"><TextBlock Text="&#xE756;" Style="{StaticResource Glyph}"/></Button>
                     </StackPanel>
+                    <!-- a newer WinXplorer is out: a softly pulsing download button (its window is shown only once) -->
+                    <Button x:Name="UpdateBtn" Style="{StaticResource IconBtn}" Click="Update_Click" Visibility="Collapsed" Margin="0,0,2,0">
+                        <TextBlock x:Name="UpdateGlyph" Text="&#xE896;" Style="{StaticResource Glyph}" Foreground="{DynamicResource AccentBrush}"/>
+                    </Button>
                     <Button Style="{StaticResource IconBtn}" Click="Donate_Click" ToolTip="{v:T DonateTip}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xEB52;" Style="{StaticResource Glyph}" Foreground="#E74856"/>
@@ -300,7 +304,7 @@
         <Grid Grid.Row="2" x:Name="Body" Background="{DynamicResource ContentBrush}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="SidebarCol" Width="220" MinWidth="0"/>
-                <ColumnDefinition Width="5"/>
+                <ColumnDefinition x:Name="SidebarSplitCol" Width="5"/>
                 <ColumnDefinition Width="*" MinWidth="200"/>
                 <ColumnDefinition x:Name="PreviewSplitCol" Width="5"/>
                 <ColumnDefinition x:Name="PreviewCol" Width="320" MinWidth="0"/>

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -34,7 +35,25 @@ namespace WinXplorer.Views
         {
             _openBtn = ToolBtn("", Loc.T("Open"), () => { if (_selected != null) FileOps.Open(_selected); });
             _openBtn.IsEnabled = false;
-            var head = Header(20, _openBtn);
+            // the details (size, dates, pages…) are in a small popup behind "i" – the document gets the whole height
+            var details = _preview.DetachDetails();
+            var infoBtn = new ToggleButton { Style = (Style)FindResource("Toggle"), Width = 34, Height = 30, Margin = new Thickness(6, 0, 0, 0), ToolTip = Loc.T("WxvDocInfo"), VerticalAlignment = VerticalAlignment.Top,
+                                             Content = new TextBlock { Text = "\uE946", Style = (Style)FindResource("Glyph"), FontSize = 15 } };
+            var infoFrame = new Border { Width = 420, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Child = details, Margin = new Thickness(0, 0, 8, 8) };
+            infoFrame.SetResourceReference(Border.BackgroundProperty, "PopupBrush");
+            infoFrame.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
+            infoFrame.SetResourceReference(TextElement.ForegroundProperty, "FgBrush");
+            infoFrame.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 12, ShadowDepth = 2, Opacity = 0.3 };
+            var infoPopup = new Popup { Child = infoFrame, PlacementTarget = infoBtn, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, HorizontalOffset = -386, VerticalOffset = 4 };
+            infoBtn.Checked += (_, _) => infoPopup.IsOpen = true;
+            infoBtn.Unchecked += (_, _) => infoPopup.IsOpen = false;
+            // while it is open a click on the button only closes it (not close-and-reopen)
+            infoPopup.Opened += (_, _) => infoBtn.IsHitTestVisible = false;
+            infoPopup.Closed += (_, _) => { infoBtn.IsChecked = false; infoBtn.IsHitTestVisible = true; };
+            var extras = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+            extras.Children.Add(_openBtn);
+            extras.Children.Add(infoBtn);
+            var head = Header(20, extras);
             head.Margin = new Thickness(20, 12, 16, 10);
 
             bool right = V.TreeAt == "right";
@@ -87,7 +106,7 @@ namespace WinXplorer.Views
             foreach (var d in dirs)
             {
                 var item = Node(d.Name, IconService.FolderIcon, depth, d);
-                item.Items.Add(new TreeViewItem { Header = Loc.T("Loading") });   // the arrow, until it is opened
+                item.Items.Add(new TreeViewItem { Header = Loc.T("Loading"), Style = ItemStyle });   // the arrow, until it is opened
                 var path = d.FullName;
                 bool filled = false;
                 item.Expanded += async (_, e) =>
@@ -95,7 +114,7 @@ namespace WinXplorer.Views
                     if (e.OriginalSource != item || filled) return;
                     filled = true;
                     await Fill(item.Items, path, depth + 1);
-                    if (item.Items.Count == 0) item.Items.Add(new TreeViewItem { Header = Dim(Loc.T("WxvNoDocs"), 11.5), IsEnabled = false });
+                    if (item.Items.Count == 0) item.Items.Add(new TreeViewItem { Header = Dim(Loc.T("WxvNoDocs"), 11.5), IsEnabled = false, Style = ItemStyle });
                 };
                 into.Add(item);
             }
@@ -112,7 +131,7 @@ namespace WinXplorer.Views
                 item.MouseRightButtonUp += (_, e) => { if (ItemOf(e.OriginalSource as DependencyObject) == item) { e.Handled = true; item.IsSelected = true; FileMenu(f.FullName); } };
                 into.Add(item);
             }
-            if (depth == 0 && dirs.Count == 0 && docs.Count == 0) into.Add(new TreeViewItem { Header = Dim(Loc.T("WxvNoDocs"), 12), IsEnabled = false });
+            if (depth == 0 && dirs.Count == 0 && docs.Count == 0) into.Add(new TreeViewItem { Header = Dim(Loc.T("WxvNoDocs"), 12), IsEnabled = false, Style = ItemStyle });
         }
 
         private static TreeViewItem ItemOf(DependencyObject o)
@@ -132,8 +151,53 @@ namespace WinXplorer.Views
             Grid.SetColumn(t, 1); sp.Children.Add(t);
             _names.Add((t, depth));
             FitName(t, depth);
-            return new TreeViewItem { Header = sp, Tag = tag, Padding = new Thickness(2, 3, 2, 3) };
+            return new TreeViewItem { Header = sp, Tag = tag, Padding = new Thickness(2, 3, 2, 3), Style = ItemStyle };
         }
+
+        /// <summary>
+        /// The tree's rows in the app's colours (WPF's own tree item forces the system's black text and blue selection,
+        /// unreadable on the dark theme): a soft arrow, hover and selection like the other lists.
+        /// </summary>
+        private static Style _itemStyle;
+        private static Style ItemStyle => _itemStyle ??= (Style)System.Windows.Markup.XamlReader.Parse(@"
+<Style TargetType='TreeViewItem' xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
+  <Setter Property='Foreground' Value='{DynamicResource FgBrush}'/>
+  <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+  <Setter Property='Template'>
+    <Setter.Value>
+      <ControlTemplate TargetType='TreeViewItem'>
+        <StackPanel>
+          <Border x:Name='bd' Background='Transparent' CornerRadius='4' Padding='{TemplateBinding Padding}'>
+            <DockPanel>
+              <ToggleButton x:Name='exp' DockPanel.Dock='Left' Width='18' Height='18' VerticalAlignment='Top' Margin='0,0,2,0' Focusable='False'
+                            IsChecked='{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}}' ClickMode='Press'>
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType='ToggleButton'>
+                    <Border Background='Transparent'>
+                      <TextBlock x:Name='g' Text='&#xE76C;' FontFamily='Segoe Fluent Icons, Segoe MDL2 Assets' FontSize='9' Foreground='{DynamicResource FgDimBrush}' HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property='IsChecked' Value='True'><Setter TargetName='g' Property='Text' Value='&#xE70D;'/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter ContentSource='Header'/>
+            </DockPanel>
+          </Border>
+          <ItemsPresenter x:Name='items' Margin='14,0,0,0'/>
+        </StackPanel>
+        <ControlTemplate.Triggers>
+          <Trigger Property='HasItems' Value='False'><Setter TargetName='exp' Property='Visibility' Value='Hidden'/></Trigger>
+          <Trigger Property='IsExpanded' Value='False'><Setter TargetName='items' Property='Visibility' Value='Collapsed'/></Trigger>
+          <Trigger SourceName='bd' Property='IsMouseOver' Value='True'><Setter TargetName='bd' Property='Background' Value='{DynamicResource HoverBrush}'/></Trigger>
+          <Trigger Property='IsSelected' Value='True'><Setter TargetName='bd' Property='Background' Value='{DynamicResource SelectedBrush}'/></Trigger>
+          <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.7'/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value>
+  </Setter>
+</Style>");
 
         private void FitName(TextBlock t, int depth) => t.MaxWidth = Math.Max(80, _tree.ActualWidth - 24 - 40 - depth * 19);
 

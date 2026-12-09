@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -66,6 +66,12 @@ namespace WinXplorer.Services
         public string FoldersAt { get; set; } = "left";
         /// <summary>A video starts by itself when it is shown (off: Space plays it).</summary>
         public bool AutoPlay { get; set; }
+        /// <summary>The side list of files and folders: list · small · large (two in a row).</summary>
+        public string MediaList { get; set; } = "small";
+        /// <summary>The side list: folders first, then files (off: all by name).</summary>
+        public bool FoldersFirst { get; set; } = true;
+        /// <summary>When opening the folder, offer to go on with the video that was left off.</summary>
+        public bool AskResume { get; set; } = true;
 
         // ---- documents ----
         public string DocPattern { get; set; } = "*.pdf;*.doc;*.docx;*.docm;*.rtf;*.odt;*.xls;*.xlsx;*.xlsm;*.csv;*.ods;*.ppt;*.pptx;*.odp;*.txt;*.md;*.xps;*.epub";
@@ -81,6 +87,11 @@ namespace WinXplorer.Services
         public int TileSize { get; set; } = 150;
         /// <summary>The tile takes on the icon's colour while the mouse is on it.</summary>
         public bool HoverColor { get; set; } = true;
+        /// <summary>Names under the game tiles.</summary>
+        public bool ShowNames { get; set; } = true;
+
+        /// <summary>The window's navigation pane (left sidebar) is hidden while this view is shown.</summary>
+        public bool HideSidebar { get; set; }
 
         /// <summary>Per project / file, by its path relative to the view's folder.</summary>
         public Dictionary<string, WxvItem> Items { get; set; } = new(StringComparer.OrdinalIgnoreCase);
