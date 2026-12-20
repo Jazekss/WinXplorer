@@ -160,6 +160,19 @@ begin
   if W <> '' then Result := Result + W;
 end;
 
+// Each window may have a search-index helper running (WinXplorer.exe --build-index …). It has no window, so Windows
+// can't ask it to close, and then the open windows weren't all closed (and remembered) before the update. Stop the
+// helpers first – they only build the search index, which WinXplorer simply builds again later.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Result := '';
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq ''WinXplorer.exe'' -and $_.CommandLine -like ''*--build-index*'' } | Invoke-CimMethod -Name Terminate | Out-Null"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
 // not reopened (the box was unticked): forget them, so they don't open by themselves at the next sign-in
 procedure CurStepChanged(CurStep: TSetupStep);
 var

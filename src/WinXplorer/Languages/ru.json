@@ -26,6 +26,8 @@
  "ArchiveOpenWith": "WinXplorer в меню Windows «Открыть с помощью»",
  "ArchiveOpenWithDesc": "ПКМ по архиву в любом месте Windows › Открыть в WinXplorer (Windows 11: Показать дополнительные параметры) или Открыть с помощью › WinXplorer. Программа по умолчанию не меняется.",
  "ArchivePassword": "Архив защищён паролем.",
+  "ArchivePasswordTitle": "Введите пароль архива",
+  "ArchivePasswordWrong": "Неверный пароль – попробуйте ещё раз.",
  "ArchiveReadOnly": "Архив здесь только для чтения – распакуйте файлы, чтобы их изменить.",
  "ArchiveTypeName": "Архив",
  "Ascending": "По возрастанию",

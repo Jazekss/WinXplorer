@@ -57,6 +57,7 @@ namespace WinXplorer.Services
         /// </summary>
         public static void ExtractArchive(string archive, IList<string> inner = null, Action<string> done = null)
         {
+            if (!Archives.AskPasswords(new[] { archive })) return;
             var dir = Path.GetDirectoryName(archive);
             var target = UniqueName(dir, Archives.BaseName(archive));
             Notify.Show(Loc.F("Extracting", Path.GetFileName(archive)));
@@ -64,10 +65,16 @@ namespace WinXplorer.Services
             {
                 string err = null;
                 try { Archives.ExtractTo(archive, target, inner); }
-                catch (Exception ex) { err = ex is SharpCompress.Common.CryptographicException || ex.Message.Contains("password", StringComparison.OrdinalIgnoreCase) ? Loc.T("ArchivePassword") : ex.Message; }
+                catch (Exception ex) { err = Archives.IsPasswordError(ex) ? "\0pw" : ex.Message; }
                 Application.Current?.Dispatcher.BeginInvoke(() =>
                 {
-                    if (err != null) MessageBox.Show(Application.Current.MainWindow, err, "WinXplorer", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    if (err == "\0pw")
+                    {
+                        // wrong (or no) password: what was extracted so far goes, then it is asked again
+                        try { if (Directory.Exists(target)) Directory.Delete(target, true); } catch { }
+                        if (Archives.AskPasswords(new[] { archive }, true)) ExtractArchive(archive, inner, done);
+                    }
+                    else if (err != null) MessageBox.Show(Application.Current.MainWindow, err, "WinXplorer", MessageBoxButton.OK, MessageBoxImage.Warning);
                     else { UndoService.Created(target); Notify.Show(Loc.F("Extracted", Path.GetFileName(target))); done?.Invoke(target); }
                 });
             }) { IsBackground = true, Name = "Extract" }.Start();
@@ -82,7 +89,7 @@ namespace WinXplorer.Services
             // to / from a phone: only Windows' shell can, with its own progress and "replace?" dialogs
             if (ShellDevices.Is(destDir) || src.Any(ShellDevices.Is))
             {
-                if (src.Any(InArchive)) { try { src = Pump(() => Archives.Materialize(src)).ToArray(); move = false; } catch (Exception ex) { MessageBox.Show(ex.Message, "WinXplorer"); return; } }
+                if (src.Any(InArchive)) { try { var s0 = src; src = Archives.Unlocked(s0, () => Pump(() => Archives.Materialize(s0))).ToArray(); move = false; } catch (Exception ex) { if (ex is not OperationCanceledException) MessageBox.Show(Archives.IsPasswordError(ex) ? Loc.T("ArchivePassword") : ex.Message, "WinXplorer"); return; } }
                 var from = src.Where(s => !string.Equals(s.TrimEnd('\\'), destDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)).ToArray();
                 if (from.Length == 0) return;
                 var sources = from.Where(ShellDevices.Is).Select(ShellDevices.Parent).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -102,7 +109,7 @@ namespace WinXplorer.Services
             if (src.Any(InArchive))
             {
                 // out of an archive: extract, then copy (an archive can't give its files away)
-                try { src = Pump(() => Archives.Materialize(src)).ToArray(); } catch (Exception ex) { MessageBox.Show(ex.Message, "WinXplorer"); return; }
+                try { var s0 = src; src = Archives.Unlocked(s0, () => Pump(() => Archives.Materialize(s0))).ToArray(); } catch (Exception ex) { if (ex is not OperationCanceledException) MessageBox.Show(Archives.IsPasswordError(ex) ? Loc.T("ArchivePassword") : ex.Message, "WinXplorer"); return; }
                 extracted = src.ToList();
                 move = false;
             }
@@ -445,7 +452,7 @@ namespace WinXplorer.Services
             }
             if (paths.Any(InArchive))
             {
-                try { paths = Pump(() => Archives.Materialize(paths)).ToArray(); } catch (Exception ex) { MessageBox.Show(ex.Message, "WinXplorer"); return; }
+                try { var p0 = paths; paths = Archives.Unlocked(p0, () => Pump(() => Archives.Materialize(p0))).ToArray(); } catch (Exception ex) { if (ex is not OperationCanceledException) MessageBox.Show(Archives.IsPasswordError(ex) ? Loc.T("ArchivePassword") : ex.Message, "WinXplorer"); return; }
                 cut = false;
             }
             var data = new DataObject();
@@ -605,9 +612,9 @@ namespace WinXplorer.Services
             try
             {
                 Mouse.OverrideCursor = Cursors.Wait;
-                return Pump(() => Archives.Materialize(new[] { path })).FirstOrDefault();
+                return Archives.Unlocked(new[] { path }, () => Pump(() => Archives.Materialize(new[] { path }))).FirstOrDefault();
             }
-            catch (Exception ex) { MessageBox.Show(ex.Message, "WinXplorer"); return null; }
+            catch (Exception ex) { if (ex is not OperationCanceledException) MessageBox.Show(Archives.IsPasswordError(ex) ? Loc.T("ArchivePassword") : ex.Message, "WinXplorer"); return null; }
             finally { Mouse.OverrideCursor = null; }
         }
 
@@ -616,8 +623,24 @@ namespace WinXplorer.Services
             if (ShellDevices.Is(path)) { ShellDevices.Open(path); return; }
             path = Real(path);
             if (path == null) return;
-            try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Arguments = args ?? "" }); }
-            catch (Exception ex) { MessageBox.Show(ex.Message, "WinXplorer"); }
+            Launch(new ProcessStartInfo(path) { UseShellExecute = true, Arguments = args ?? "" });
+        }
+
+        /// <summary>
+        /// Starts it on a separate thread, like Explorer: Windows checks a downloaded installer (SmartScreen, the
+        /// administrator prompt…) inside this call, and on the window's own thread the folder froze until it was done.
+        /// </summary>
+        public static void Launch(ProcessStartInfo psi)
+        {
+            var ui = System.Windows.Application.Current?.Dispatcher;
+            var t = new System.Threading.Thread(() =>
+            {
+                try { Process.Start(psi)?.Dispose(); }
+                catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { }   // the user said no
+                catch (Exception ex) { ui?.BeginInvoke(() => MessageBox.Show(ex.Message, "WinXplorer")); }
+            }) { IsBackground = true, Name = "Launch" };
+            t.SetApartmentState(System.Threading.ApartmentState.STA);
+            t.Start();
         }
 
         /// <summary>Scripts that can be run in a terminal window (it stays open, so the output can be read).</summary>
@@ -653,9 +676,7 @@ namespace WinXplorer.Services
                     args = $"/k \"cd /d \"{dir}\" & \"{path}\"\"";
                     break;
             }
-            try { Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = true, Verb = admin ? "runas" : "", WorkingDirectory = dir }); }
-            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { }   // the user said no
-            catch (Exception ex) { MessageBox.Show(ex.Message, "WinXplorer"); }
+            Launch(new ProcessStartInfo(exe, args) { UseShellExecute = true, Verb = admin ? "runas" : "", WorkingDirectory = dir });
         }
 
         /// <summary>Starts a program (or installer / script) with administrator rights – Windows asks for consent.</summary>
@@ -664,9 +685,7 @@ namespace WinXplorer.Services
             if (Path.GetExtension(path ?? "").Equals(".ps1", StringComparison.OrdinalIgnoreCase)) { RunScript(path, true); return; }
             path = Real(path);
             if (path == null) return;
-            try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = "runas", WorkingDirectory = Path.GetDirectoryName(path) ?? "" }); }
-            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { }   // the user said no
-            catch (Exception ex) { MessageBox.Show(ex.Message, "WinXplorer"); }
+            Launch(new ProcessStartInfo(path) { UseShellExecute = true, Verb = "runas", WorkingDirectory = Path.GetDirectoryName(path) ?? "" });
         }
 
         /// <summary>Windows Explorer with this file selected in its folder.</summary>
@@ -690,6 +709,8 @@ namespace WinXplorer.Services
             Native.SHObjectProperties(MainHwnd, Native.SHOP_FILEPATH, path, null);
         }
 
+        [System.Runtime.InteropServices.DllImport("shell32.dll")] private static extern int SHMultiFileProperties(IntPtr pdtobj, uint dwFlags);
+
         /// <summary>Properties of several items at once (one window with their total size, like Explorer).</summary>
         public static void ShowProperties(IList<string> paths)
         {
@@ -710,6 +731,25 @@ namespace WinXplorer.Services
             var dir0 = Path.GetDirectoryName(paths[0].TrimEnd('\\'));
             paths = paths.Where(p => string.Equals(Path.GetDirectoryName(p.TrimEnd('\\')), dir0, StringComparison.OrdinalIgnoreCase)).ToList();
             if (paths.Count == 1) { ShowProperties(paths[0]); return; }
+            // Windows' own multi-item properties (what Explorer uses) – works on every drive, also external / USB ones
+            try
+            {
+                if (ShellDevices.DataObject(paths.ToArray()) is { } dobj)
+                {
+                    var unk = System.Runtime.InteropServices.Marshal.GetIUnknownForObject(dobj);
+                    try
+                    {
+                        var iid = new Guid("0000010e-0000-0000-C000-000000000046");
+                        if (System.Runtime.InteropServices.Marshal.QueryInterface(unk, ref iid, out var pdo) == 0)
+                        {
+                            try { if (SHMultiFileProperties(pdo, 0) == 0) return; }
+                            finally { System.Runtime.InteropServices.Marshal.Release(pdo); }
+                        }
+                    }
+                    finally { System.Runtime.InteropServices.Marshal.Release(unk); }
+                }
+            }
+            catch { }
             try
             {
                 using var m = Interop.ShellMenu.Create(MainHwnd, paths.ToArray(), Path.GetDirectoryName(paths[0].TrimEnd('\\')), false);

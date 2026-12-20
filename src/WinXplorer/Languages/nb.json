@@ -26,6 +26,8 @@
  "ArchiveOpenWith": "WinXplorer i Windows «Åpne med»",
  "ArchiveOpenWithDesc": "Høyreklikk et arkiv hvor som helst i Windows › Åpne i WinXplorer (Windows 11: Vis flere alternativer) eller Åpne med › WinXplorer. Standardappen endres ikke.",
  "ArchivePassword": "Arkivet er passordbeskyttet.",
+  "ArchivePasswordTitle": "Skriv inn arkivets passord",
+  "ArchivePasswordWrong": "Feil passord – prøv igjen.",
  "ArchiveReadOnly": "Arkiver er skrivebeskyttet her – pakk ut filene for å endre dem.",
  "ArchiveTypeName": "Arkiv",
  "Ascending": "Stigende",

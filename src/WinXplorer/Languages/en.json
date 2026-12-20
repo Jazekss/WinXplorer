@@ -26,6 +26,8 @@
  "ArchiveOpenWith": "WinXplorer in Windows \"Open with\"",
  "ArchiveOpenWithDesc": "Right-click an archive anywhere in Windows › Open in WinXplorer (Windows 11: Show more options) or Open with › WinXplorer. Your default app is not changed.",
  "ArchivePassword": "The archive is password protected.",
+  "ArchivePasswordTitle": "Enter the archive's password",
+  "ArchivePasswordWrong": "Wrong password – try again.",
  "ArchiveReadOnly": "Archives are read-only here – extract the files to change them.",
  "ArchiveTypeName": "Archive",
  "Ascending": "Ascending",

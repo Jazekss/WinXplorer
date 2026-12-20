@@ -26,6 +26,8 @@
  "ArchiveOpenWith": "WinXplorer Windows meniu „Atidaryti naudojant“",
  "ArchiveOpenWithDesc": "Dešiniuoju spustelėkite archyvą bet kur Windows › Atidaryti per WinXplorer (Windows 11: Rodyti daugiau parinkčių) arba Atidaryti naudojant › WinXplorer. Numatytoji programa nekeičiama.",
  "ArchivePassword": "Archyvas apsaugotas slaptažodžiu.",
+  "ArchivePasswordTitle": "Įveskite archyvo slaptažodį",
+  "ArchivePasswordWrong": "Neteisingas slaptažodis – bandykite dar kartą.",
  "ArchiveReadOnly": "Archyvas čia tik skaitomas – norėdami keisti, išskleiskite failus.",
  "ArchiveTypeName": "Archyvas",
  "Ascending": "Didėjančiai",

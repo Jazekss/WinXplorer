@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -14,6 +14,12 @@ namespace WinXplorer.Services
 
         private static string InitDataDir()
         {
+            // tests: a separate data folder, so they never touch the user's own settings and windows
+            if (Environment.GetEnvironmentVariable("WINXPLORER_DATA") is { Length: > 0 } test)
+            {
+                try { Directory.CreateDirectory(test); } catch { }
+                return test;
+            }
             var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JKapps", "WinXplorer");
             try
             {

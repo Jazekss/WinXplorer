@@ -456,6 +456,8 @@ namespace WinXplorer.ViewModels
         /// Lists the folder. A folder seen recently is shown at once from <see cref="ListingCache"/> and then checked on disk;
         /// differences are merged into the visible list in place, so scroll position and selection stay where they were.
         /// </summary>
+        private string _askedPasswordFor;
+
         private async Task LoadAsync(IList<string> select, bool scrollTo = false)
         {
             _cts?.Cancel();
@@ -500,10 +502,23 @@ namespace WinXplorer.ViewModels
                 if (first == work) list = await work;
                 else if (!cts.IsCancellationRequested) error = Loc.T("NotResponding");
             }
+            catch (Exception ex) when (InArchive && Archives.IsPasswordError(ex))
+            {
+                // a locked archive whose list itself needs the password: ask, then read it again
+                done = true;
+                if (cts.IsCancellationRequested) return;
+                IsLoading = false;
+                bool wrong = _askedPasswordFor == path;
+                _askedPasswordFor = path;
+                if (Archives.AskPasswords(new[] { path }, wrong)) { await LoadAsync(select, scrollTo); return; }
+                _askedPasswordFor = null;
+                error = Loc.T("ArchivePassword");
+            }
             catch (Exception ex) { error = ex.Message; }
             done = true;
             if (cts.IsCancellationRequested) return;
             IsLoading = false;
+            if (error == null) _askedPasswordFor = null;
 
             if (error != null)
             {

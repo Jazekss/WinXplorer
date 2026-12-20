@@ -26,6 +26,8 @@
  "ArchiveOpenWith": "WinXplorer w menu Windows „Otwórz za pomocą”",
  "ArchiveOpenWithDesc": "Prawy klik na archiwum w dowolnym miejscu Windows › Otwórz w WinXplorer (Windows 11: Pokaż więcej opcji) lub Otwórz za pomocą › WinXplorer. Domyślna aplikacja się nie zmienia.",
  "ArchivePassword": "Archiwum jest chronione hasłem.",
+  "ArchivePasswordTitle": "Wpisz hasło archiwum",
+  "ArchivePasswordWrong": "Błędne hasło – spróbuj ponownie.",
  "ArchiveReadOnly": "Archiwum jest tu tylko do odczytu – rozpakuj pliki, aby je zmienić.",
  "ArchiveTypeName": "Archiwum",
  "Ascending": "Rosnąco",

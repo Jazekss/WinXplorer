@@ -26,6 +26,8 @@
  "ArchiveOpenWith": "WinXplorer Windowsi menüüs „Ava rakendusega“",
  "ArchiveOpenWithDesc": "Paremklõps arhiivil kõikjal Windowsis › Ava WinXploreris (Windows 11: Kuva rohkem suvandeid) või Ava rakendusega › WinXplorer. Vaikerakendust ei muudeta.",
  "ArchivePassword": "Arhiiv on parooliga kaitstud.",
+  "ArchivePasswordTitle": "Sisesta arhiivi parool",
+  "ArchivePasswordWrong": "Vale parool – proovi uuesti.",
  "ArchiveReadOnly": "Arhiiv on siin kirjutuskaitstud – muutmiseks paki failid lahti.",
  "ArchiveTypeName": "Arhiiv",
  "Ascending": "Kasvavalt",

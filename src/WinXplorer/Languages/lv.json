@@ -26,6 +26,8 @@
  "ArchiveOpenWith": "WinXplorer Windows izvēlnē \"Atvērt ar\"",
  "ArchiveOpenWithDesc": "Labais klikšķis uz arhīva jebkur Windows › Atvērt ar WinXplorer (Windows 11: Rādīt vairāk opciju) vai Atvērt ar › WinXplorer. Tava noklusējuma programma netiek mainīta.",
  "ArchivePassword": "Arhīvs ir aizsargāts ar paroli.",
+  "ArchivePasswordTitle": "Ievadi arhīva paroli",
+  "ArchivePasswordWrong": "Nepareiza parole – mēģini vēlreiz.",
  "ArchiveReadOnly": "Arhīvs šeit ir tikai lasāms – lai mainītu, izpako failus.",
  "ArchiveTypeName": "Arhīvs",
  "Ascending": "Augošā secībā",

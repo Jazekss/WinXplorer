@@ -88,8 +88,16 @@ namespace WinXplorer
             // background index crawl (started by the file manager; exits when done, so its memory is freed)
             if (e.Args.Length > 0 && e.Args[0] == "--build-index")
             {
-                SearchIndex.BuildMain(e.Args);
-                Shutdown();
+                // on a thread of its own, so this process still answers Windows: an installer (or a sign-out) asks
+                // running programs to close, and a busy helper that didn't answer stopped the update from closing
+                // – and remembering – all the open windows
+                SessionEnding += (_, _) => Environment.Exit(0);
+                var args = e.Args;
+                new System.Threading.Thread(() =>
+                {
+                    try { SearchIndex.BuildMain(args); } catch { }
+                    Dispatcher.BeginInvoke(() => Shutdown());
+                }) { IsBackground = true, Name = "Index" }.Start();
                 return;
             }
 

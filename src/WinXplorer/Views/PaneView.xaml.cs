@@ -773,23 +773,35 @@ namespace WinXplorer.Views
                 // dragging out of an archive: hand Windows the paths the files will have, and extract them only
                 // when the mouse button is let go over a target (like 7-Zip) – a cancelled drag extracts nothing
                 var inner = paths;
+                // a locked archive: its password first (asking in the middle of the drag would get in the way)
+                if (!Archives.AskPasswords(inner)) return;
                 paths = Archives.FuturePaths(inner).ToArray();
                 bool extracted = false, failed = false;
+                var effect = DragDropEffects.Copy;
+                GiveFeedbackEventHandler fb = (_, fe) => effect = fe.Effects;
                 QueryContinueDragEventHandler q = (_, qe) =>
                 {
                     if (qe.EscapePressed) { qe.Action = DragAction.Cancel; qe.Handled = true; return; }
                     if ((qe.KeyStates & DragDropKeyStates.LeftMouseButton) != 0 || extracted) return;
                     extracted = true;
+                    // let go where it came from (or where nothing takes it): nothing is extracted
+                    if (effect == DragDropEffects.None || OverSelf(lb)) { qe.Action = DragAction.Cancel; qe.Handled = true; return; }
                     try { Mouse.OverrideCursor = Cursors.Wait; FileOps.Pump(() => Archives.Materialize(inner)); }
-                    catch (Exception ex) { failed = true; Notify.Show(ex.Message); }
+                    catch (Exception ex)
+                    {
+                        failed = true;
+                        if (Archives.IsPasswordError(ex)) { Archives.ForgetPasswords(inner); Notify.Show(Loc.T("ArchivePasswordWrong")); }
+                        else Notify.Show(ex.Message);
+                    }
                     finally { Mouse.OverrideCursor = null; }
                     qe.Action = failed ? DragAction.Cancel : DragAction.Drop;
                     qe.Handled = true;
                 };
                 lb.QueryContinueDrag += q;
+                lb.GiveFeedback += fb;
                 try { DragDrop.DoDragDrop(lb, new DataObject(DataFormats.FileDrop, paths), DragDropEffects.Copy); }
                 catch { }
-                finally { lb.QueryContinueDrag -= q; }
+                finally { lb.QueryContinueDrag -= q; lb.GiveFeedback -= fb; }
                 ClearDropTarget();
                 return;
             }
@@ -799,6 +811,21 @@ namespace WinXplorer.Views
             try { DragDrop.DoDragDrop(lb, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link); }
             catch { }
             ClearDropTarget();
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetCursorPos(out POINTI p);
+        private struct POINTI { public int X, Y; }
+
+        /// <summary>The mouse is over this list itself (a drag that came back where it started).</summary>
+        private static bool OverSelf(FrameworkElement el)
+        {
+            try
+            {
+                if (!GetCursorPos(out var p)) return false;
+                var local = el.PointFromScreen(new Point(p.X, p.Y));
+                return local.X >= 0 && local.Y >= 0 && local.X <= el.ActualWidth && local.Y <= el.ActualHeight && Window.GetWindow(el)?.IsActive != false;
+            }
+            catch { return false; }
         }
 
         private void List_PreviewLeftUp(object sender, MouseButtonEventArgs e)

@@ -20,6 +20,7 @@ Control Panel and Recycle Bin stay with Windows. Switch it off – or uninstall 
 
 ## What's new in 0.2
 
+- **0.2.6: fixes** – after an update every window that was open comes back (not only one), starting an installer no longer freezes the folder, files dragged out of an archive and let go where they came from are not extracted, password-protected archives ask for the password, Properties of several files works on external drives too
 - **0.2.5: update notice** – a newer version is announced once, then only a softly pulsing download button stays in the toolbar (download and install, or open the page; Settings › About: check now / switch off)
 - **0.2.5: *Show in folder* from a browser** opens the folder in WinXplorer and selects the file
 - **0.2.5: video** – remembers where a video was left off (only after it really played a while) and offers to go on; watched videos get a tick; full screen for pictures and video, volume control
