@@ -9,6 +9,7 @@
                 <ResourceDictionary Source="Themes/Styles.xaml"/>
             </ResourceDictionary.MergedDictionaries>
             <v:PathIconConverter x:Key="PathIcon"/>
+            <v:TabIconConverter x:Key="TabIcon"/>
             <v:InverseBoolToVis x:Key="InvBoolToVis"/>
             <v:NullToVis x:Key="NullToVis"/>
             <v:FractionToWidth x:Key="FracWidth"/>

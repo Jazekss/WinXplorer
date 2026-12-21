@@ -273,18 +273,24 @@ namespace WinXplorer.Services
             catch { return Enumerable.Empty<DirectoryInfo>(); }
         }
 
-        private static WxvEntry ReadProject(string root, DirectoryInfo d, string cat)
+        /// <summary>The project's logo the projects view shows for this folder (null: none found).</summary>
+        public static string FindLogo(DirectoryInfo d)
         {
-            string image = null;
             foreach (var sub in LogoDirs)
             {
                 var dir = sub.Length == 0 ? d.FullName : Path.Combine(d.FullName, sub);
                 if (sub.Length > 0 && !Directory.Exists(dir)) continue;
-                image = Logos.Select(l => Path.Combine(dir, l)).FirstOrDefault(File.Exists);
+                var image = Logos.Select(l => Path.Combine(dir, l)).FirstOrDefault(File.Exists);
                 // also a picture named like the project (WinXplorer\WinXplorer.svg)
                 image ??= new[] { ".svg", ".png", ".ico", ".webp" }.Select(x => Path.Combine(dir, d.Name + x)).FirstOrDefault(File.Exists);
-                if (image != null) break;
+                if (image != null) return image;
             }
+            return null;
+        }
+
+        private static WxvEntry ReadProject(string root, DirectoryInfo d, string cat)
+        {
+            var image = FindLogo(d);
             return new WxvEntry
             {
                 Path = d.FullName, Rel = Path.GetRelativePath(root, d.FullName), FolderName = d.Name, Category = cat,

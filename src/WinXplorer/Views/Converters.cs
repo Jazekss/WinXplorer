@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -32,6 +32,19 @@ namespace WinXplorer.Views
         {
             var path = value as string;
             if (string.IsNullOrEmpty(path)) return null;
+            try { return Directory.Exists(path) ? IconService.GetPathIcon(path) : IconService.FolderIcon; } catch { return null; }
+        }
+        public object ConvertBack(object v, Type t, object p, CultureInfo c) => throw new NotSupportedException();
+    }
+
+    /// <summary>A tab's icon: the project's logo inside a project (also in its subfolders), else the folder's own icon.</summary>
+    public sealed class TabIconConverter : IValueConverter
+    {
+        public object Convert(object value, Type t, object p, CultureInfo c)
+        {
+            var path = value as string;
+            if (string.IsNullOrEmpty(path)) return null;
+            try { if (ProjectIcons.For(path) is { } logo) return logo; } catch { }
             try { return Directory.Exists(path) ? IconService.GetPathIcon(path) : IconService.FolderIcon; } catch { return null; }
         }
         public object ConvertBack(object v, Type t, object p, CultureInfo c) => throw new NotSupportedException();
