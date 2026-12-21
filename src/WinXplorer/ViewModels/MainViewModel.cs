@@ -66,6 +66,7 @@ namespace WinXplorer.ViewModels
             }
             Tabs.Remove(t);
             t.Dispose();
+            Services.Archives.ReleaseClosed();   // "don't ask again until the archive is closed"
             if (SelectedTab == t) { _selectedTab = null; SelectedTab = Tabs[System.Math.Clamp(i, 0, Tabs.Count - 1)]; }
         }
 

@@ -91,7 +91,7 @@ namespace WinXplorer
             _body.Children.Add(_usePwd);
             _pwd.SetResourceReference(BackgroundProperty, "InputBrush");
             _pwd.SetResourceReference(ForegroundProperty, "FgBrush");
-            _body.Children.Add(_pwd);
+            _body.Children.Add(WinXplorer.Views.PasswordReveal.Wrap(_pwd));
             var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
             var ok = new Button { Content = Loc.T("ZipCreate"), Style = (Style)FindResource("AccentBtn"), MinWidth = 96, Margin = new Thickness(0, 0, 8, 0), IsDefault = true };
             var cancel = new Button { Content = Loc.T("Cancel"), Style = (Style)FindResource("SubtleBtn"), MinWidth = 96, IsCancel = true, Padding = new Thickness(12, 4, 12, 4) };

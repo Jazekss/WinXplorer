@@ -68,6 +68,7 @@ namespace WinXplorer.Services
                 catch (Exception ex) { err = Archives.IsPasswordError(ex) ? "\0pw" : ex.Message; }
                 Application.Current?.Dispatcher.BeginInvoke(() =>
                 {
+                    Archives.Release(new[] { archive });   // asked for this extraction only (unless "don't ask again")
                     if (err == "\0pw")
                     {
                         // wrong (or no) password: what was extracted so far goes, then it is asked again

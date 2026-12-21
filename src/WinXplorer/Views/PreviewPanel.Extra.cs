@@ -107,7 +107,7 @@ namespace WinXplorer.Views
                 _info.Insert(at++, new InfoRow { Label = Loc.T("Unpacked"), Value = FileItemSize(s.total) + (s.total > 0 && s.packed > 0 ? $"  ({Math.Round(100.0 * s.packed / s.total)}%)" : "") });
                 if (s.encrypted) _info.Insert(at++, new InfoRow { Label = Loc.T("Encrypted"), Value = Loc.T("ArchivePassword") });
                 AddAction("", Loc.T("OpenArchive"), () => _pane?.Navigate(path));
-                AddAction("", Loc.T("ExtractHere"), () => FileOps.ExtractArchive(path, null, d => _pane?.ReloadAndSelect(d)));
+                AddAction("", Loc.F("ExtractToNamed", Archives.BaseName(path)), () => FileOps.ExtractArchive(path, null, d => _pane?.ReloadAndSelect(d)));
                 return true;
             }
             catch (Exception ex)

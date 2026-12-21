@@ -50,7 +50,7 @@ namespace WinXplorer.ViewModels
 
         // ---------------- state ----------------
         private string _path;
-        public string Path { get => _path; private set { if (Set(ref _path, value)) { ApplyFolderView(value); OnPropertyChanged(nameof(Title)); OnPropertyChanged(nameof(IsThisPC)); OnPropertyChanged(nameof(SearchPlaceholder)); } } }
+        public string Path { get => _path; private set { if (Set(ref _path, value)) { Archives.ReleaseClosed(); ApplyFolderView(value); OnPropertyChanged(nameof(Title)); OnPropertyChanged(nameof(IsThisPC)); OnPropertyChanged(nameof(SearchPlaceholder)); } } }
 
         // ---------------- per-folder view: layout, icon size, sort and grouping are remembered for each folder ----------------
         private static Dictionary<string, FolderView> FolderViews
@@ -510,7 +510,7 @@ namespace WinXplorer.ViewModels
                 IsLoading = false;
                 bool wrong = _askedPasswordFor == path;
                 _askedPasswordFor = path;
-                if (Archives.AskPasswords(new[] { path }, wrong)) { await LoadAsync(select, scrollTo); return; }
+                if (Archives.AskPasswords(new[] { path }, wrong)) { await LoadAsync(select, scrollTo); Archives.Release(new[] { path }); return; }
                 _askedPasswordFor = null;
                 error = Loc.T("ArchivePassword");
             }

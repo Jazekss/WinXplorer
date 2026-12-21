@@ -20,6 +20,7 @@ Control Panel and Recycle Bin stay with Windows. Switch it off – or uninstall 
 
 ## What's new in 0.2
 
+- **0.2.8: archive passwords done right** – a wrong password is said in the password window and can be typed again (no more broken files or "size does not match" errors), the password is asked for every action with a "don't ask again while the archive is open" box, an eye shows what you type, and the menu says *Extract to folder "name"*
 - **0.2.7: project logos on tabs** – inside a project of a projects view (also deep in its subfolders, e.g. BUILDS) the tab shows the project's logo; folders with their own icon pass it on to their subfolders too
 - **0.2.6: fixes** – after an update every window that was open comes back (not only one), starting an installer no longer freezes the folder, files dragged out of an archive and let go where they came from are not extracted, password-protected archives ask for the password, Properties of several files works on external drives too
 - **0.2.5: update notice** – a newer version is announced once, then only a softly pulsing download button stays in the toolbar (download and install, or open the page; Settings › About: check now / switch off)

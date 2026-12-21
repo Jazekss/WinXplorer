@@ -69,22 +69,37 @@ namespace WinXplorer.Services
             catch (Exception ex) { return IsPasswordError(ex); }
         }
 
+        /// <summary>Archives whose password the user asked to keep until the archive is closed (no pane shows it any more).</summary>
+        private static readonly HashSet<string> _remember = new(StringComparer.OrdinalIgnoreCase);
+
         private static bool HasPassword(string archive) { lock (_passwords) return _passwords.ContainsKey(archive); }
-        private static void SetPassword(string archive, string pw) { lock (_passwords) { if (pw == null) _passwords.Remove(archive); else _passwords[archive] = pw; } lock (_lock) _cache.Remove(archive); }
+        private static void SetPassword(string archive, string pw, bool remember = false)
+        {
+            lock (_passwords)
+            {
+                if (pw == null) { _passwords.Remove(archive); _remember.Remove(archive); }
+                else { _passwords[archive] = pw; if (remember) _remember.Add(archive); else _remember.Remove(archive); }
+            }
+            lock (_lock) _cache.Remove(archive);
+        }
+
+        private static List<string> ArchivesOf(IEnumerable<string> paths) =>
+            paths.Select(p => IsArchive(p) && Split(p) is not { inner.Length: > 0 } ? p : Split(p)?.archive).Where(a => a != null).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
         /// <summary>
         /// Asks for the password (UI thread) of every locked archive among <paramref name="paths"/> that has none yet.
-        /// False when the user cancelled.
+        /// The password is checked in the prompt itself (a wrong one is said there and asked again). False when the user cancelled.
         /// </summary>
         public static bool AskPasswords(IEnumerable<string> paths, bool wrong = false)
         {
-            foreach (var a in paths.Select(p => IsArchive(p) && Split(p) is not { inner.Length: > 0 } ? p : Split(p)?.archive).Where(a => a != null).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+            ReleaseClosed();
+            foreach (var a in ArchivesOf(paths))
             {
                 if (!wrong && HasPassword(a)) continue;
                 if (!wrong && !NeedsPassword(a)) continue;
-                var pw = Views.PasswordPrompt.Ask(Path.GetFileName(a), wrong);
-                if (pw == null) return false;
-                SetPassword(a, pw);
+                var r = Views.PasswordPrompt.Ask(Path.GetFileName(a), wrong, pw => CheckPassword(a, pw));
+                if (r == null) return false;
+                SetPassword(a, r.Value.password, r.Value.remember);
             }
             return true;
         }
@@ -92,24 +107,119 @@ namespace WinXplorer.Services
         /// <summary>
         /// Runs <paramref name="work"/> (extracting from archives, UI thread) after asking for the passwords it needs;
         /// a wrong password is asked again. Cancelling throws <see cref="OperationCanceledException"/>.
+        /// Passwords not marked "don't ask again" are forgotten afterwards – the next action asks again.
         /// </summary>
         public static T Unlocked<T>(IEnumerable<string> paths, Func<T> work)
         {
             var list = paths.ToList();
-            if (!AskPasswords(list)) throw new OperationCanceledException();
-            for (int i = 0; ; i++)
+            try
             {
-                try { return work(); }
-                catch (Exception ex) when (i < 4 && IsPasswordError(ex))
+                if (!AskPasswords(list)) throw new OperationCanceledException();
+                for (int i = 0; ; i++)
                 {
-                    if (!AskPasswords(list.Where(p => Split(p) is { } sp && NeedsPasswordQuiet(sp.archive)), true)) throw new OperationCanceledException();
+                    try { return work(); }
+                    catch (Exception ex) when (i < 4 && IsPasswordError(ex))
+                    {
+                        if (!AskPasswords(list.Where(p => Split(p) is { } sp && NeedsPasswordQuiet(sp.archive)), true)) throw new OperationCanceledException();
+                    }
                 }
             }
+            finally { Release(list); }
         }
 
         public static void ForgetPasswords(IEnumerable<string> paths)
         {
-            foreach (var a in paths.Select(p => Split(p)?.archive).Where(a => a != null).Distinct(StringComparer.OrdinalIgnoreCase)) SetPassword(a, null);
+            foreach (var a in ArchivesOf(paths)) SetPassword(a, null);
+        }
+
+        /// <summary>After an action: passwords typed only for it are forgotten (the archive's list stays readable).</summary>
+        public static void Release(IEnumerable<string> paths)
+        {
+            lock (_passwords)
+                foreach (var a in ArchivesOf(paths))
+                    if (!_remember.Contains(a)) _passwords.Remove(a);
+        }
+
+        /// <summary>"Don't ask again until the archive is closed": forgets the passwords of archives no pane shows any more.</summary>
+        public static void ReleaseClosed()
+        {
+            List<string> kept;
+            lock (_passwords) { if (_remember.Count == 0) return; kept = _remember.ToList(); }
+            var open = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (var w in System.Windows.Application.Current?.Windows.OfType<WinXplorer.MainWindow>() ?? Enumerable.Empty<WinXplorer.MainWindow>())
+                    foreach (var p in w.VM?.AllPanes ?? Enumerable.Empty<ViewModels.PaneViewModel>())
+                        if (p?.Path is { } path && path.Length > 3) foreach (var a in kept) if (path.StartsWith(a, StringComparison.OrdinalIgnoreCase) && (path.Length == a.Length || path[a.Length] == '\\')) open.Add(a);
+            }
+            catch { return; }
+            lock (_passwords)
+                foreach (var a in kept.Where(a => !open.Contains(a))) { _passwords.Remove(a); _remember.Remove(a); }
+        }
+
+        /// <summary>
+        /// Does <paramref name="pw"/> open the archive? Reads its smallest locked file and compares the checksum:
+        /// a wrong zip password often "works" and gives garbage instead of an error.
+        /// </summary>
+        public static bool CheckPassword(string archive, string pw)
+        {
+            try
+            {
+                if (IsTarCompressed(archive)) return true;
+                using var a = ArchiveFactory.OpenArchive(archive, new ReaderOptions { Password = pw });
+                var files = a.Entries.Where(e => !e.IsDirectory).ToList();   // encrypted names: a wrong password fails here
+                if (files.Count == 0) return !(new FileInfo(archive).Length > 64 && Path.GetExtension(archive).ToLowerInvariant() is ".7z" or ".rar");
+                if (a.IsSolid)
+                {
+                    using var r = a.ExtractAllEntries();
+                    while (r.MoveToNextEntry())
+                    {
+                        if (r.Entry.IsDirectory) continue;
+                        using var c = new CrcStream();
+                        r.WriteEntryTo(c);
+                        return r.Entry.Crc == 0 || (uint)r.Entry.Crc == c.Crc;
+                    }
+                    return true;
+                }
+                var e = files.OrderBy(x => x.IsEncrypted ? 0 : 1).ThenBy(x => x.Size).First();
+                using (var c = new CrcStream())
+                {
+                    using (var s = e.OpenEntryStream()) s.CopyTo(c);
+                    return e.Crc == 0 || (uint)e.Crc == c.Crc;
+                }
+            }
+            catch { return false; }
+        }
+
+        /// <summary>Counts a CRC-32 of what is written to it (the checksum archives keep for each file).</summary>
+        private sealed class CrcStream : Stream
+        {
+            private static readonly uint[] Table = Enumerable.Range(0, 256).Select(i =>
+            {
+                uint c = (uint)i;
+                for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320 ^ (c >> 1) : c >> 1;
+                return c;
+            }).ToArray();
+            private uint _crc = 0xFFFFFFFF;
+            public uint Crc => ~_crc;
+            public static uint Of(string file)
+            {
+                using var c = new CrcStream();
+                using (var f = File.OpenRead(file)) f.CopyTo(c);
+                return c.Crc;
+            }
+            public override void Write(byte[] buffer, int offset, int count)
+            {
+                var crc = _crc;
+                for (int i = offset; i < offset + count; i++) crc = Table[(crc ^ buffer[i]) & 0xFF] ^ (crc >> 8);
+                _crc = crc;
+            }
+            public override bool CanRead => false; public override bool CanSeek => false; public override bool CanWrite => true;
+            public override long Length => 0; public override long Position { get => 0; set { } }
+            public override void Flush() { }
+            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) { }
         }
 
         private static bool NeedsPasswordQuiet(string archive) => HasPassword(archive) || NeedsPassword(archive);
@@ -189,6 +299,8 @@ namespace WinXplorer.Services
             if (l.All.Count == 0 && fi.Length > 64
                 && Path.GetExtension(archive).ToLowerInvariant() is ".7z" or ".rar")
                 throw new ArchiveLockedException();
+            // read with a password: locked, even when the entries don't say so (7z with encrypted names)
+            if (HasPassword(archive)) l.Encrypted = true;
             lock (_lock)
             {
                 if (_cache.Count > 6) _cache.Clear();
@@ -277,7 +389,9 @@ namespace WinXplorer.Services
                 var dir = TempFor(g.Key);
                 var wanted = g.Select(p => Split(p)!.Value.inner).Where(i => i.Length > 0).ToList();
                 try { Directory.CreateDirectory(dir); Directory.SetLastWriteTime(dir, DateTime.Now); } catch { }   // in use: not cleaned up yet
-                ExtractTo(g.Key, dir, wanted, overwrite: false);
+                // locked archives: always fresh (a file left by a wrong password must not be handed out again)
+                bool locked; try { locked = Get(g.Key).Encrypted; } catch { locked = true; }
+                ExtractTo(g.Key, dir, wanted, overwrite: locked);
                 result.AddRange(wanted.Select(w => Path.Combine(dir, w)));
             }
             return result;
@@ -300,7 +414,8 @@ namespace WinXplorer.Services
                 return false;
             }
             int n = 0;
-            void Write(string key, bool dir, Action<string> writeFile)
+            bool locked = HasPassword(archive);
+            void Write(string key, bool dir, Action<string> writeFile, bool enc = false, long crc = 0)
             {
                 if (string.IsNullOrEmpty(key)) key = Path.GetFileNameWithoutExtension(archive);
                 var rel = key.Replace('/', '\\').Trim('\\');
@@ -310,11 +425,19 @@ namespace WinXplorer.Services
                 if (dir) { Directory.CreateDirectory(dest); return; }
                 if (!overwrite && File.Exists(dest)) return;
                 Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                try { writeFile(dest); }
-                catch
+                try
+                {
+                    writeFile(dest);
+                    // a wrong zip password can "work" and give garbage: the checksum tells
+                    if ((enc || locked) && crc != 0 && CrcStream.Of(dest) != (uint)crc) throw new ArchiveLockedException();
+                }
+                catch (Exception ex)
                 {
                     // a wrong password or a broken entry leaves an empty / half file behind: never keep it
                     try { File.Delete(dest); } catch { }
+                    // from a locked archive anything but a disk error ("size does not match", "data error"…) is the password
+                    if ((enc || locked) && ex is not ArchiveLockedException && ex is not UnauthorizedAccessException && ex.GetType() != typeof(IOException)
+                        && ex is not DirectoryNotFoundException && ex is not PathTooLongException) throw new ArchiveLockedException();
                     throw;
                 }
                 progress?.Invoke(++n);
@@ -327,7 +450,7 @@ namespace WinXplorer.Services
                 using var fs = File.OpenRead(archive);
                 using var r = IsTarCompressed(archive) ? ReaderFactory.OpenReader(fs, Opts(archive)) : ArchiveFactory.OpenArchive(fs, Opts(archive)).ExtractAllEntries();
                 while (r.MoveToNextEntry())
-                    Write(r.Entry.Key, r.Entry.IsDirectory, dest => r.WriteEntryToFile(dest, opts));
+                    Write(r.Entry.Key, r.Entry.IsDirectory, dest => r.WriteEntryToFile(dest, opts), r.Entry.IsEncrypted, r.Entry.Crc);
                 return;
             }
             using var a = ArchiveFactory.OpenArchive(archive, Opts(archive));
@@ -341,13 +464,13 @@ namespace WinXplorer.Services
                 while (r.MoveToNextEntry())
                 {
                     var k = Norm(r.Entry.Key);
-                    Write(r.Entry.Key, r.Entry.IsDirectory, dest => r.WriteEntryToFile(dest, opts));
+                    Write(r.Entry.Key, r.Entry.IsDirectory, dest => r.WriteEntryToFile(dest, opts), r.Entry.IsEncrypted, r.Entry.Crc);
                     if (onlyFiles && left.Remove(k) && left.Count == 0) break;
                 }
                 return;
             }
             foreach (var e in a.Entries)
-                Write(e.Key, e.IsDirectory, dest => e.WriteToFile(dest, opts));
+                Write(e.Key, e.IsDirectory, dest => e.WriteToFile(dest, opts), e.IsEncrypted, e.Crc);
         }
 
         private static string Norm(string k) => (k ?? "").Replace('/', Path.DirectorySeparatorChar).Trim(Path.DirectorySeparatorChar);

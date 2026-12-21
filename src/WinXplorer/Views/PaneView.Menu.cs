@@ -350,12 +350,14 @@ namespace WinXplorer.Views
                             return true;
                         }))); break;
                     case "extractHere" when hasFiles && !_vm.InArchive && group.All(g => !g.IsDirectory && Archives.IsArchive(g.FullPath)):
-                        Add(M(() => { foreach (var g in group) FileOps.ExtractArchive(g.FullPath, null, d => _vm.ReloadAndSelect(d)); })); break;
+                        // one archive: the folder's name is said ("Extract to folder "photos"")
+                        Add(MainWindow.MI(group.Count == 1 ? Loc.F("ExtractToNamed", Archives.BaseName(group[0].FullPath)) : Loc.T(cmd.LabelKey), cmd.Glyph,
+                            () => { foreach (var g in group) FileOps.ExtractArchive(g.FullPath, null, d => _vm.ReloadAndSelect(d)); }, null)); break;
                     case "extractHere" when _vm.InArchive && Archives.Split(_vm.Path) is { } here:
                         // inside an archive: the selection (or everything) into a folder next to the archive
                         var innerSel = hasFiles ? group.Select(g => Archives.Split(g.FullPath)?.inner).Where(i => !string.IsNullOrEmpty(i)).ToList() : null;
                         if (!hasFiles && here.inner.Length > 0) innerSel = new List<string> { here.inner };
-                        Add(MainWindow.MI(Loc.T(hasFiles ? "ExtractSelected" : "ExtractAll"), cmd.Glyph, () => FileOps.ExtractArchive(here.archive, innerSel,
+                        Add(MainWindow.MI(Loc.F(hasFiles ? "ExtractSelectedTo" : "ExtractToNamed", Archives.BaseName(here.archive)), cmd.Glyph, () => FileOps.ExtractArchive(here.archive, innerSel,
                             d => MainWindow.Instance.OpenInNewTab(d)), null)); break;
                     case "shortcutDesktop" when hasFiles && !_vm.InArchive:
                         Add(M(() => FileOps.CreateShortcuts(paths, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)))); break;

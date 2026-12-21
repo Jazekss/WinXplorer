@@ -801,7 +801,7 @@ namespace WinXplorer.Views
                 lb.GiveFeedback += fb;
                 try { DragDrop.DoDragDrop(lb, new DataObject(DataFormats.FileDrop, paths), DragDropEffects.Copy); }
                 catch { }
-                finally { lb.QueryContinueDrag -= q; lb.GiveFeedback -= fb; }
+                finally { lb.QueryContinueDrag -= q; lb.GiveFeedback -= fb; Archives.Release(inner); }
                 ClearDropTarget();
                 return;
             }
