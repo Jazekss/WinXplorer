@@ -65,6 +65,7 @@ namespace WinXplorer.Services
         {
             try
             {
+                if (JkApps.Get(c.Command) is { } jk) return JkApps.IconOf(jk);
                 var app = Split(c.Command).exe;
                 if (app.StartsWith(AppCatalog.AppsFolder, StringComparison.OrdinalIgnoreCase))
                     return Interop.Shell.GetThumbnail(app, 16, Interop.Shell.SIIGBF_ICONONLY);
@@ -77,6 +78,8 @@ namespace WinXplorer.Services
         public static void Run(CustomCommand c, IList<string> paths, string folder)
         {
             if (c == null) return;
+            // AniSprite, Note+: the files go straight into the app
+            if (JkApps.Get(c.Command) is { } jk) { JkApps.Send(jk, paths ?? Array.Empty<string>()); return; }
             static string Q(string p) => "\"" + p + "\"";
             // a Windows (Store) app: Windows starts it with the files itself
             var appExe = Split(c.Command).exe;

@@ -144,6 +144,7 @@ namespace WinXplorer.Views
                 layout.Insert(pos++, new MenuEntry { Id = id });
             }
             if (FileOps.CanRunAsAdmin(f.Extension)) Put("runAsAdmin");
+            if (f.Extension == ".lnk") Put("openTarget");
             if (FileOps.IsScript(f.FullPath)) { Put("runInTerminal"); Put("runInTerminalAdmin"); }
         }
 
@@ -244,6 +245,7 @@ namespace WinXplorer.Views
                     // the user's own command (Settings › Context menu)
                     var cc = CustomCommands.Get(e.Id);
                     if (cc == null || _vm.InArchive || _vm.IsThisPC && group == null) return;
+                    if (JkApps.Get(cc.Command) is { } jk && (paths == null || !paths.Any(p => JkApps.Takes(jk, p)))) return;   // only where the app can take it
                     var cmi = MainWindow.MI(cc.Label, null, () => CustomCommands.Run(cc, paths, _vm.Path));
                     if (CustomCommands.IconOf(cc) is { } ico) cmi.Icon = new Image { Source = ico, Width = 16, Height = 16 };
                     else cmi.Icon = new TextBlock { Text = "\uE756", Style = (Style)Application.Current.Resources["Glyph"], FontSize = 14 };

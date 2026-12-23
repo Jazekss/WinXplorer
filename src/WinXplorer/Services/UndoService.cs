@@ -174,6 +174,12 @@ namespace WinXplorer.Services
                 pTo = to == null ? null : to + "\0\0",
                 fFlags = (ushort)(Native.FOF_ALLOWUNDO | Native.FOF_NOCONFIRMATION | Native.FOF_NOCONFIRMMKDIR),
             };
+            if (func == Native.FO_DELETE ? Elevated.NeededToDelete(from) : Elevated.NeededFor(from, to, func == Native.FO_MOVE))
+            {
+                var up = Elevated.Shell(func, from, to, op.fFlags);
+                if (up == Elevated.Result.Done) return;
+                if (up != Elevated.Result.Unavailable) throw new System.ComponentModel.Win32Exception(up == Elevated.Result.Refused ? 1223 : 5);
+            }
             int r = Native.SHFileOperationW(ref op);
             if (r != 0 && op.fAnyOperationsAborted == 0) throw new System.ComponentModel.Win32Exception(r);
         }
@@ -190,6 +196,7 @@ namespace WinXplorer.Services
             var sid = WindowsIdentity.GetCurrent().User?.Value;
             if (sid == null) return 0;
             int n = 0;
+            var denied = new List<(string from, string to, string info)>();
             foreach (var g in originals.GroupBy(p => Path.GetPathRoot(p), StringComparer.OrdinalIgnoreCase))
             {
                 var bin = Path.Combine(g.Key, "$Recycle.Bin", sid);
@@ -206,13 +213,20 @@ namespace WinXplorer.Services
                     var data = Path.Combine(bin, "$R" + Path.GetFileName(hit.info)[2..]);
                     if (File.Exists(clean) || Directory.Exists(clean)) continue; // something new is there – don't overwrite
                     Directory.CreateDirectory(Path.GetDirectoryName(clean)!);
-                    if (Directory.Exists(data)) Directory.Move(data, clean);
-                    else if (File.Exists(data)) File.Move(data, clean);
-                    else continue;
+                    try
+                    {
+                        if (Directory.Exists(data)) Directory.Move(data, clean);
+                        else if (File.Exists(data)) File.Move(data, clean);
+                        else continue;
+                    }
+                    catch (Exception ex) when (ShellFileOp.IsDenied(ex)) { denied.Add((data, clean, hit.info)); continue; }
                     try { File.Delete(hit.info); } catch { }
                     n++;
                 }
             }
+            // back into Program Files…: all of them with one permission question
+            if (denied.Count > 0 && Elevated.Rename(denied.Select(d => (d.from, d.to)).ToList()) == Elevated.Result.Done)
+                foreach (var d in denied) { try { File.Delete(d.info); } catch { } n++; }
             return n;
         }
 

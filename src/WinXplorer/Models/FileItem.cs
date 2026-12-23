@@ -66,7 +66,19 @@ namespace WinXplorer.Models
 
         public double DriveUsage => IsDrive && TotalSize > 0 ? 1.0 - (double)Size / TotalSize : 0;
         public bool HasUsage => IsDrive && TotalSize > 0;
-        public bool DriveAlmostFull => DriveUsage > 0.9;
+        /// <summary>0 = fine, 1 = getting full (orange), 2 = almost full (red).</summary>
+        public int DriveLevel => HasUsage ? LevelOf(Size, TotalSize) : 0;
+
+        /// <summary>
+        /// A 1 TB drive turns orange at 100 GB free and red at 50 GB; bigger drives at the same amounts, smaller ones
+        /// at the same share of their size (a 128 GB stick at about 13 and 6.5 GB).
+        /// </summary>
+        public static int LevelOf(long free, long total)
+        {
+            const double GB = 1L << 30;
+            if (total <= 0) return 0;
+            return free <= Math.Min(50 * GB, total * 0.055) ? 2 : free <= Math.Min(100 * GB, total * 0.11) ? 1 : 0;
+        }
 
         /// <summary>Heading for "group by date" (Today, Yesterday, …).</summary>
         public string DateGroup => DateGroups.Name(DateGroups.Rank(Modified));

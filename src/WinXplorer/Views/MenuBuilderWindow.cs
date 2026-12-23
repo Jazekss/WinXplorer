@@ -32,6 +32,7 @@ namespace WinXplorer
             public int Index = -1;
             public bool InRow;
             public MenuScope Scope = MenuScope.Both;
+            public MenuTemplates.Pick App;   // a program of this PC: becomes a command when it is dropped
         }
 
         private readonly Dictionary<string, FullMenu> _menus;
@@ -92,7 +93,7 @@ namespace WinXplorer
 
             // ---- column 1: all commands ----
             _search.Style = (Style)FindResource("InputBox");
-            _search.TextChanged += (_, _) => FillPalette();
+            _search.TextChanged += (_, _) => { FillPalette(); FillApps(); };
             var paletteScroll = new ScrollViewer { Content = _palette, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
             var col1 = new DockPanel();
             var h1 = Heading(Loc.T("BuilderAll")); DockPanel.SetDock(h1, Dock.Top); col1.Children.Add(h1);
@@ -113,6 +114,9 @@ namespace WinXplorer
             var menusScroll = new ScrollViewer { Content = _columns, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
             var col3 = new DockPanel();
             var h3 = Heading(Loc.T("BuilderMenus")); DockPanel.SetDock(h3, Dock.Top); col3.Children.Add(h3);
+            var all = new Button { Style = (Style)FindResource("AccentBtn"), Content = Loc.T("TplAll"), HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 0, 10) };
+            all.Click += (_, _) => TemplateForAll();
+            DockPanel.SetDock(all, Dock.Top); col3.Children.Add(all);
             var hint = Dim(Loc.T("BuilderHint")); hint.Margin = new Thickness(0, 0, 0, 10); DockPanel.SetDock(hint, Dock.Top); col3.Children.Add(hint);
             col3.Children.Add(menusScroll);
             menusScroll.SizeChanged += (_, e) => { if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 1) Arrange(e.NewSize.Width); };
@@ -156,7 +160,19 @@ namespace WinXplorer
             FillPalette();
             FillApps();
             foreach (var k in MenuCatalog.FullKeys) FillBlock(k);
-            Loaded += (_, _) => Arrange(menusScroll.ActualWidth);
+            Loaded += async (_, _) =>
+            {
+                Arrange(menusScroll.ActualWidth);
+                await Programs();
+                FillApps();
+            };
+            // closed without Apply: commands made only for the templates go away again
+            Closed += (_, _) =>
+            {
+                if (_applied || _made.Count == 0) return;
+                foreach (var id in _made) CustomCommands.Remove(id);
+                AppState.Save();
+            };
         }
 
         // ================= layout helpers =================
@@ -261,7 +277,18 @@ namespace WinXplorer
                 e.Handled = true;
                 if (e.Data.GetData(Fmt) is not Payload p || !can(p)) return;
                 // rebuild after the drag has finished (the dragged element may be part of what is rebuilt)
-                Dispatcher.BeginInvoke(new Action(() => { drop(p); _dirty = true; }));
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (p.App != null)
+                    {
+                        p.Id = MenuTemplates.Ensure(p.App, id => _made.Add(id)).Id;
+                        p.Label = CustomCommands.Get(p.Id)?.Label;
+                        p.App = null;
+                        FillApps();
+                        if (!can(p)) return;   // it is in this menu already
+                    }
+                    drop(p); _dirty = true;
+                }));
             };
             void Over(DragEventArgs e)
             {
@@ -370,8 +397,10 @@ namespace WinXplorer
         private void FillApps()
         {
             _apps.Children.Clear();
-            var all = CustomCommands.All.ToList();
-            if (all.Count == 0) { _apps.Children.Add(Dim(Loc.T("BuilderNoApps")).With(t => t.Margin = new Thickness(2, 4, 0, 0))); return; }
+            var q = _search.Text.Trim();
+            bool Match(string text) => q.Length == 0 || (text ?? "").Contains(q, StringComparison.CurrentCultureIgnoreCase);
+            var all = CustomCommands.All.Where(c => Match(c.Label)).ToList();
+            if (all.Count == 0 && q.Length == 0) _apps.Children.Add(Dim(Loc.T("BuilderNoApps")).With(t => t.Margin = new Thickness(2, 4, 0, 0)));
             foreach (var cc in all)
             {
                 var c = cc;
@@ -404,6 +433,71 @@ namespace WinXplorer
                 Draggable(b, () => new Payload { Id = c.Id, Label = c.Label });
                 _apps.Children.Add(b);
             }
+            // everything on this PC, ready to drag
+            if (_programs == null) { _apps.Children.Add(Dim(Loc.T("Loading")).With(t => t.Margin = new Thickness(2, 12, 0, 0))); return; }
+            void Group(string title, IEnumerable<MenuTemplates.Pick> list)
+            {
+                var l = list.Where(p => Match(p.Name)).ToList();
+                if (l.Count == 0) return;
+                var h = Dim(title, 11); h.FontWeight = FontWeights.SemiBold; h.Margin = new Thickness(2, 12, 0, 4);
+                _apps.Children.Add(h);
+                foreach (var p in l) _apps.Children.Add(ProgramTile(p));
+            }
+            Group(Loc.T("TplOwn"), MenuTemplates.OwnApps());
+            Group(Loc.T("TplFound"), MenuTemplates.Found(_programs, null));
+            Group(Loc.T("TplOthers"), MenuTemplates.Others(_programs));
+        }
+
+        private FrameworkElement ProgramTile(MenuTemplates.Pick p)
+        {
+            var b = new Border { CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(0, 0, 0, 2), Background = Brushes.Transparent, ToolTip = p.Name + "\n" + Loc.T("TplDrag") };
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.Children.Add(new Image { Source = p.Icon, Width = 16, Height = 16, HorizontalAlignment = HorizontalAlignment.Left });
+            var t = new TextBlock { Text = p.Name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(t, 1); g.Children.Add(t);
+            b.Child = g;
+            b.MouseEnter += (_, _) => b.SetResourceReference(Border.BackgroundProperty, "HoverBrush");
+            b.MouseLeave += (_, _) => b.Background = Brushes.Transparent;
+            Draggable(b, () => new Payload { Id = CustomCommands.Prefix + "new", Label = p.Name, App = p });
+            return b;
+        }
+
+        // ================= templates =================
+        private List<AppEntry> _programs;
+        /// <summary>Program commands made by templates / dropped programs in this session (removed again when it is cancelled).</summary>
+        private readonly HashSet<string> _made = new();
+        private bool _applied;
+
+        private async System.Threading.Tasks.Task<List<AppEntry>> Programs() => _programs ??= await ImageLoader.RunSta(AppCatalog.Load);
+
+        private async void UseTemplate(string variant, params string[] keys)
+        {
+            Mouse.OverrideCursor = Cursors.Wait;
+            List<AppEntry> apps;
+            try { apps = await Programs(); } finally { Mouse.OverrideCursor = null; }
+            foreach (var k in keys)
+            {
+                var t = MenuTemplates.Build(k, variant, apps, id => _made.Add(id));
+                _menus[k].Row = t.Row; _menus[k].Entries = t.Entries;
+                FillBlock(k);
+            }
+            _dirty = true;
+            FillApps();
+        }
+
+        private void TemplateForAll()
+        {
+            if (_menus.Values.Any(m => !m.IsEmpty) && !InputDialog.Confirm(this, Loc.T("TplAll"), Loc.T("TplAllAsk"), Loc.T("TplAllOk"))) return;
+            UseTemplate("apps", MenuCatalog.FullKeys);
+        }
+
+        private void TemplateMenu(FrameworkElement at, string key)
+        {
+            var cm = new ContextMenu { PlacementTarget = at, Placement = PlacementMode.Bottom };
+            foreach (var v in MenuTemplates.Variants) cm.Items.Add(MainWindow.MI(MenuTemplates.Title(v), null, () => UseTemplate(v, key)));
+            cm.IsOpen = true;
         }
 
         private void AddApp()
@@ -482,6 +576,9 @@ namespace WinXplorer
                 _clip = (key, Clone(m));
                 foreach (var k in MenuCatalog.FullKeys) FillBlock(k);
             }, 26).With(b => b.IsEnabled = !m.IsEmpty));
+            Button tpl = null;
+            tpl = SmallBtn("\uE82D", Loc.T("TplPick"), () => TemplateMenu(tpl, key), 26);
+            tools.Children.Insert(0, tpl);
             if (_clip is { } clip && clip.from != key)
                 tools.Children.Add(SmallBtn("\uE77F", Loc.F("BuilderPaste", MenuCatalog.FullTitle(clip.from)), () =>
                 {
@@ -510,6 +607,14 @@ namespace WinXplorer
                           + "  ·  " + Loc.T(m.IsEmpty ? "BuilderEmpty" : "BuilderBuilt"), 11);
             sub.Margin = new Thickness(0, -4, 0, 8);
             sp.Children.Add(sub);
+
+            if (m.IsEmpty)
+            {
+                Button pick = null;
+                pick = Btn(Loc.T("TplPick"), "\uE82D", () => TemplateMenu(pick, key));
+                pick.Margin = new Thickness(0, 0, 0, 8);
+                sp.Children.Add(pick);
+            }
 
             // the icon row: 8 slots, icons sized by how many there are
             var row = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
@@ -635,6 +740,7 @@ namespace WinXplorer
         private bool CanRow(string key, Payload p)
         {
             var m = _menus[key];
+            if (p.App != null) return m.Row.Count < RowSlots;
             if (!MenuCatalog.CanBeInRow(p.Id, IsItems(key))) return false;
             if (p.Block == key && p.InRow) return true;   // reorder
             return !m.Row.Contains(p.Id) && m.Row.Count < RowSlots;
@@ -746,7 +852,7 @@ namespace WinXplorer
             s.FullMenus = _menus.Where(kv => !kv.Value.IsEmpty).ToDictionary(kv => kv.Key, kv => kv.Value);
             if (s.ContextMenuMode == "full") s.ContextMenuMode = "custom";
             AppState.Save();
-            _closingOk = true;
+            _applied = _closingOk = true;
             DialogResult = true;
         }
     }

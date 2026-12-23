@@ -85,6 +85,13 @@ namespace WinXplorer
             Interop.Native.SetErrorMode(0x0001 | 0x8000);
             Views.TextBoxClicks.Register();
 
+            // one file job that needs administrator rights (this process was started as administrator just for it)
+            if (e.Args.Length > 0 && e.Args[0] == Elevated.Arg)
+            {
+                Shutdown(Elevated.Perform(e.Args));
+                return;
+            }
+
             // background index crawl (started by the file manager; exits when done, so its memory is freed)
             if (e.Args.Length > 0 && e.Args[0] == "--build-index")
             {

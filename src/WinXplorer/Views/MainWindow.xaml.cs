@@ -155,7 +155,12 @@ namespace WinXplorer
             ThemeManager.ThemeChanged += () => ThemeManager.ApplyWindowFrame(Hwnd);
             Closing += OnClosing;
             PreviewKeyDown += OnPreviewKeyDown;
-            Activated += (_, _) => { FileOps.ValidateCut(); _shellLink?.Activated(); };
+            Activated += (_, _) => { FileOps.ValidateCut(); _shellLink?.Activated(); VM.Sidebar.RefreshUsage(); };
+            FileOps.SpaceChanged += () =>
+            {
+                VM.Sidebar.RefreshUsage(true);
+                foreach (var p in VM.AllPanes.ToList()) if (p.IsThisPC) p.Refresh();
+            };
             // the sidebar's frequent block follows the folders you open (refreshed when idle, not on every click)
             FolderUsage.Changed += () => Dispatcher.BeginInvoke(new Action(() => VM.Sidebar.RefreshFrequent()), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             FileOps.CutChanged += () => { foreach (var p in VM.AllPanes) foreach (var it in p.Items ?? new()) it.RefreshOpacity(); };

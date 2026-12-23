@@ -35,9 +35,11 @@ namespace WinXplorer.ViewModels
         public string ToolTip { get => _toolTip; set => Set(ref _toolTip, value); }
 
         private double _usage = -1;
-        public double Usage { get => _usage; set { Set(ref _usage, value); OnPropertyChanged(nameof(HasUsage)); OnPropertyChanged(nameof(UsageAlmostFull)); } }
+        public double Usage { get => _usage; set { Set(ref _usage, value); OnPropertyChanged(nameof(HasUsage)); } }
         public bool HasUsage => _usage >= 0;
-        public bool UsageAlmostFull => _usage > 0.9;
+        private int _usageLevel;
+        /// <summary>0 = fine, 1 = orange, 2 = red (see FileItem.LevelOf).</summary>
+        public int UsageLevel { get => _usageLevel; set => Set(ref _usageLevel, value); }
 
         private DropHint _hint;
         public DropHint Hint { get => _hint; set => Set(ref _hint, value); }
@@ -113,24 +115,47 @@ namespace WinXplorer.ViewModels
         {
             var r = await Task.Run(() =>
             {
-                string name = null; ImageSource icon = null; double usage = -1; string tip = d.Name;
+                string name = null; ImageSource icon = null;
                 try { name = IconService.GetDisplayName(d.Name); } catch { }
                 try { icon = IconService.GetPathIcon(d.Name); } catch { }
-                try
-                {
-                    if (d.IsReady && d.TotalSize > 0)
-                    {
-                        usage = 1.0 - (double)d.AvailableFreeSpace / d.TotalSize;
-                        tip = $"{d.Name}\n{Loc.Free(FileItem.FormatSize(d.AvailableFreeSpace))} / {FileItem.FormatSize(d.TotalSize)}";
-                    }
-                }
-                catch { }
-                return (name, icon, usage, tip);
+                return (name, icon, space: Space(d));
             });
             if (!string.IsNullOrEmpty(r.name)) item.Name = r.name;
             item.Icon = r.icon;
-            item.Usage = r.usage;
-            item.ToolTip = r.tip;
+            Show(item, r.space);
+        }
+
+        private static (double usage, int level, string tip) Space(DriveInfo d)
+        {
+            try
+            {
+                if (d.IsReady && d.TotalSize is > 0 and var total)
+                {
+                    long free = d.AvailableFreeSpace;
+                    return (1.0 - (double)free / total, FileItem.LevelOf(free, total), $"{d.Name}\n{Loc.Free(FileItem.FormatSize(free))} / {FileItem.FormatSize(total)}");
+                }
+            }
+            catch { }
+            return (-1, 0, d.Name);
+        }
+
+        private static void Show(SidebarItem item, (double usage, int level, string tip) s)
+        {
+            item.Usage = s.usage; item.UsageLevel = s.level; item.ToolTip = s.tip;
+        }
+
+        private DateTime _usageAt;
+
+        /// <summary>Reads the drives' free space again (after a copy / delete, or when the window comes to the front).</summary>
+        public async void RefreshUsage(bool now = false)
+        {
+            if (!now && DateTime.UtcNow - _usageAt < TimeSpan.FromSeconds(10)) return;
+            _usageAt = DateTime.UtcNow;
+            foreach (var item in Items.Where(i => i.IsDrive && i.Path is { Length: 3 }).ToList())
+            {
+                var root = item.Path;
+                try { Show(item, await Task.Run(() => Space(new DriveInfo(root)))); } catch { }
+            }
         }
 
         private const int FrequentCount = 6;

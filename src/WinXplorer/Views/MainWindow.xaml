@@ -141,7 +141,10 @@
                 <DataTrigger Binding="{Binding IsCurrent}" Value="True">
                     <Setter TargetName="bd" Property="Background" Value="{DynamicResource SelectedBrush}"/>
                 </DataTrigger>
-                <DataTrigger Binding="{Binding UsageAlmostFull}" Value="True">
+                <DataTrigger Binding="{Binding UsageLevel}" Value="1">
+                    <Setter TargetName="usage" Property="Background" Value="#F7930A"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding UsageLevel}" Value="2">
                     <Setter TargetName="usage" Property="Background" Value="#D13438"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Hint}" Value="Into">

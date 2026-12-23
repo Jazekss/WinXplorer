@@ -19,12 +19,27 @@ namespace WinXplorer.Services
         public static bool IsDenied(int win32Error) => win32Error is 5 or 1314;   // ACCESS_DENIED, PRIVILEGE_NOT_HELD
 
         /// <summary>Renames a file or folder. False when it failed or the user said no to the permission prompt.</summary>
-        public static bool Rename(string path, string newName) =>
+        public static bool Rename(string path, string newName)
+        {
+            var from = path.TrimEnd('\\');
+            var to = Path.Combine(Path.GetDirectoryName(from) ?? "", newName);
+            // one question (User Account Control) instead of Windows' two
+            var r = Elevated.Rename(new[] { (from, to) });
+            return r == Elevated.Result.Unavailable ? RenameByShell(path, newName) : r == Elevated.Result.Done && Exists(to);
+        }
+
+        private static bool RenameByShell(string path, string newName) =>
             Run(op => op.RenameItem(Item(path.TrimEnd('\\')), newName, IntPtr.Zero))
             && Exists(Path.Combine(Path.GetDirectoryName(path.TrimEnd('\\')) ?? "", newName));
 
         /// <summary>Creates an empty folder.</summary>
-        public static bool NewFolder(string dir, string name) =>
+        public static bool NewFolder(string dir, string name)
+        {
+            var r = Elevated.NewFolder(Path.Combine(dir, name));
+            return r == Elevated.Result.Unavailable ? NewFolderByShell(dir, name) : r == Elevated.Result.Done && Directory.Exists(Path.Combine(dir, name));
+        }
+
+        private static bool NewFolderByShell(string dir, string name) =>
             Run(op => op.NewItem(Item(dir), 0x10 /* FILE_ATTRIBUTE_DIRECTORY */, name, null, IntPtr.Zero))
             && Directory.Exists(Path.Combine(dir, name));
 
@@ -37,6 +52,8 @@ namespace WinXplorer.Services
                 Directory.CreateDirectory(tmpDir);
                 var tmp = Path.Combine(tmpDir, "file.tmp");
                 using (var fs = File.Create(tmp)) write?.Invoke(fs);
+                var r = Elevated.Put(tmp, target);
+                if (r != Elevated.Result.Unavailable) return r == Elevated.Result.Done && File.Exists(target);
                 var dir = Path.GetDirectoryName(target)!;
                 return Run(op => op.CopyItem(Item(tmp), Item(dir), Path.GetFileName(target), IntPtr.Zero)) && File.Exists(target);
             }

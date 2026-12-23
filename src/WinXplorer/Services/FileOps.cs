@@ -17,6 +17,10 @@ namespace WinXplorer.Services
     {
         public static IntPtr MainHwnd { get; set; }
 
+        /// <summary>Something was copied, moved or deleted: the drives' free space is worth reading again.</summary>
+        public static event Action SpaceChanged;
+        private static void RaiseSpaceChanged() => Application.Current?.Dispatcher.BeginInvoke(() => SpaceChanged?.Invoke());
+
         private static void RunSta(Action a)
         {
             var t = new Thread(() => { try { a(); } catch { } }) { IsBackground = true };
@@ -134,7 +138,16 @@ namespace WinXplorer.Services
                     pTo = destDir + "\0\0",
                     fFlags = (ushort)(Native.FOF_ALLOWUNDO | Native.FOF_NOCONFIRMMKDIR | (sameFolder ? Native.FOF_RENAMEONCOLLISION : 0)),
                 };
-                Native.SHFileOperationW(ref op);
+                // Program Files, Windows…: one question (User Account Control) instead of Windows' two
+                var up = Elevated.NeededFor(src, destDir, move)
+                    ? Elevated.Shell(op.wFunc, src, destDir, op.fFlags) : Elevated.Result.Unavailable;
+                if (up == Elevated.Result.Refused)
+                {
+                    if (extracted != null) Archives.DeleteTemp(extracted);
+                    return;
+                }
+                if (up == Elevated.Result.Unavailable) Native.SHFileOperationW(ref op);
+                RaiseSpaceChanged();
                 if (before != null) UndoService.CopiedOrMoved(src, destDir, move, before);
                 // the temporary copies taken out of an archive are not needed any more
                 if (extracted != null) Archives.DeleteTemp(extracted);
@@ -181,7 +194,9 @@ namespace WinXplorer.Services
                 return;
             }
             var what = paths.Length == 1 ? "\"" + Path.GetFileName(paths[0].TrimEnd('\\')) + "\"" : Loc.Items(paths.Length);
-            if (permanent || AppState.Settings.ConfirmDelete)
+            // where Windows will ask for permission anyway (Program Files…), that is the one question; deleting for good is always asked
+            bool admin = Elevated.NeededToDelete(paths);
+            if (permanent || AppState.Settings.ConfirmDelete && !(admin && Elevated.Asks))
             {
                 var msg = permanent ? Loc.F("ConfirmDeletePermanent", what) : Loc.F("ConfirmRecycle", what);
                 if (!Views.InputDialog.Confirm(Application.Current.MainWindow, Loc.T("Delete"), msg, Loc.T("Delete"))) return;
@@ -197,7 +212,10 @@ namespace WinXplorer.Services
                     pFrom = Multi(paths),
                     fFlags = (ushort)(Native.FOF_NOCONFIRMATION | (permanent ? 0 : Native.FOF_ALLOWUNDO | Native.FOF_WANTNUKEWARNING)),
                 };
-                int r = Native.SHFileOperationW(ref op);
+                var up = admin ? Elevated.Shell(op.wFunc, paths, null, op.fFlags) : Elevated.Result.Unavailable;
+                if (up == Elevated.Result.Refused) return;
+                int r = up == Elevated.Result.Unavailable ? Native.SHFileOperationW(ref op) : 0;
+                RaiseSpaceChanged();
                 var gone = paths.Where(p => !File.Exists(p) && !Directory.Exists(p)).ToList();
                 if (r != 0 || gone.Count == 0) return;
                 if (permanent) { Notify.Show(Loc.F("DeletedPermanently", gone.Count == 1 ? what : Loc.Items(gone.Count))); return; }
@@ -283,21 +301,29 @@ namespace WinXplorer.Services
             var done = new List<(string from, string to)>();
             var work = pairs.Where(p => !string.Equals(p.from, p.to, StringComparison.Ordinal)).ToList();
             var temp = new List<(string from, string tmp, string to)>();
-            int denied = 0;
+            var denied = new List<(string from, string to)>();
             foreach (var (from, to) in work)
             {
                 var tmp = Path.Combine(Path.GetDirectoryName(from) ?? "", ".wxren-" + Guid.NewGuid().ToString("N")[..12]);
                 if (Native.MoveFileExW(from, tmp, 0)) { temp.Add((from, tmp, to)); continue; }
                 int code = Marshal.GetLastWin32Error();
-                if (ShellFileOp.IsDenied(code)) denied++;   // explained once below instead of "Access is denied" per file
+                if (ShellFileOp.IsDenied(code)) denied.Add((from, to));   // explained once below instead of "Access is denied" per file
                 else errors.Add(Path.GetFileName(from) + ": " + new System.ComponentModel.Win32Exception(code).Message);
             }
-            if (denied > 0) errors.Insert(0, Loc.F("RenameDeniedMany", Loc.Items(denied)));
             foreach (var (from, tmp, to) in temp)
             {
                 if (Native.MoveFileExW(tmp, to, 0)) { done.Add((from, to)); continue; }
                 errors.Add(Path.GetFileName(from) + " → " + Path.GetFileName(to) + ": " + new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()).Message);
                 Native.MoveFileExW(tmp, from, 0); // put it back under its old name
+            }
+            if (denied.Count > 0)
+            {
+                // all of them with one permission question
+                var r = Elevated.Rename(denied);
+                bool Exists(string p) => File.Exists(p) || Directory.Exists(p);
+                var ok = r == Elevated.Result.Done ? denied : r == Elevated.Result.Failed ? denied.Where(p => Exists(p.to) && !Exists(p.from)).ToList() : new();
+                done.AddRange(ok);
+                if (ok.Count < denied.Count) errors.Insert(0, Loc.F("RenameDeniedMany", Loc.Items(denied.Count - ok.Count)));
             }
             if (record) UndoService.RenamedMany(done);
             return done;

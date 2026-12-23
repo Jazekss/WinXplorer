@@ -30,7 +30,7 @@ namespace WinXplorer.Services
             new("openWith", "OpenWith", "", MenuScope.Item),
             new("quickView", "QuickView", "", MenuScope.Item),
             new("openLocation", "OpenLocation", "", MenuScope.Item),
-            new("openTarget", "OpenTargetLocation", "", MenuScope.Item),
+            new("openTarget", "OpenTargetLocation", "\uE838", MenuScope.Item),
             new("openNewWindow", "OpenNewWindow", "", MenuScope.Item),
             new("openInExplorer", "OpenInExplorer", "", MenuScope.Both),
             new("runAsAdmin", "RunAsAdmin", "", MenuScope.Item),

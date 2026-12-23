@@ -251,7 +251,10 @@
                                 </StackPanel>
                             </Grid>
                             <DataTemplate.Triggers>
-                                <DataTrigger Binding="{Binding DriveAlmostFull}" Value="True">
+                                <DataTrigger Binding="{Binding DriveLevel}" Value="1">
+                                    <Setter TargetName="bar" Property="Background" Value="#F7930A"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding DriveLevel}" Value="2">
                                     <Setter TargetName="bar" Property="Background" Value="#D13438"/>
                                 </DataTrigger>
                             </DataTemplate.Triggers>

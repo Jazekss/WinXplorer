@@ -60,9 +60,14 @@ namespace WinXplorer.Services
             try
             {
                 if (File.Exists(FilePath))
-                    Settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+                    Settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Indented) ?? new AppSettings();
             }
-            catch { Settings = new AppSettings(); }
+            catch
+            {
+                // unreadable: start fresh, but keep the file
+                try { File.Copy(FilePath, FilePath + ".bad", true); } catch { }
+                Settings = new AppSettings();
+            }
             try { _base = File.Exists(FilePath) ? System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(FilePath))?.AsObject() : null; } catch { _base = null; }
             try { if (File.Exists(FilePath)) _ownWrite = File.GetLastWriteTimeUtc(FilePath); } catch { }
             Fix(Settings);
