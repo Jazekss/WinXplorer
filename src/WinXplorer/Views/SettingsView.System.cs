@@ -52,7 +52,7 @@ namespace WinXplorer.Views
             bool pdfHandler = PreviewHandlerHost.HandlerFor(".pdf") != null;
             Check("", Loc.T("SysPdfPages"), pdfHandler ? Loc.T("SysPdfPagesOk") : Loc.T("SysPdfPagesMissing"), pdfHandler, false, null, null);
             bool word = PreviewHandlerHost.HandlerFor(".docx") != null, excel = PreviewHandlerHost.HandlerFor(".xlsx") != null;
-            Check("", "Word / Excel / PowerPoint", word && excel ? Loc.T("SysOfficeOk") : Loc.T("SysOfficeMissing"), word && excel, false, null, null);
+            Check("", "Word / Excel / PowerPoint", word && excel ? Loc.T("SysOfficeOk") : Loc.T("SysOfficeMissing"), true, false, null, null);
 
             Header(Loc.T("SysIntegration"));
             Check("", Loc.T("DefaultFM"), DefaultFileManager.IsActive() ? Loc.T("SysOn") : Loc.T("SysOff"), DefaultFileManager.IsActive(), false, null, null);

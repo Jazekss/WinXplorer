@@ -363,15 +363,19 @@ namespace WinXplorer.Views
                             d => MainWindow.Instance.OpenInNewTab(d)), null)); break;
                     case "shortcutDesktop" when hasFiles && !_vm.InArchive:
                         Add(M(() => FileOps.CreateShortcuts(paths, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)))); break;
-                    case "pinStart" or "pinTaskbar" when hasFiles && !_vm.InArchive && paths.Length == 1
-                                                      && Path.GetExtension(paths[0]).ToLowerInvariant() is ".exe" or ".lnk":
+                    // Windows lets only its own windows pin (others get "access denied"): Start's list of apps is WinXplorer's to
+                    // change, for the taskbar Explorer opens with the program selected
+                    case "pinStart" when hasFiles && !_vm.InArchive && paths.Length == 1 && Path.GetExtension(paths[0]).ToLowerInvariant() is ".exe" or ".lnk":
                         {
                             var p0 = paths[0];
-                            var verbs = cmd.Id == "pinStart" ? new[] { "pintostartscreen", "unpinfromstartscreen" } : new[] { "taskbarpin", "taskbarunpin" };
+                            Add(MainWindow.MI(Loc.T(StartMenu.Has(p0) ? "StartRemove" : "StartAdd"), cmd.Glyph, () => StartMenu.Toggle(p0), null)); break;
+                        }
+                    case "pinTaskbar" when hasFiles && !_vm.InArchive && paths.Length == 1 && Path.GetExtension(paths[0]).ToLowerInvariant() is ".exe" or ".lnk":
+                        {
+                            var p0 = paths[0];
                             Add(M(() =>
                             {
-                                var hwnd = new System.Windows.Interop.WindowInteropHelper(Window.GetWindow(this)).Handle;
-                                if (!InvokeShellVerb(hwnd, p0, verbs)) Notify.Show(Loc.T("PinBlocked"));
+                                if (InputDialog.Confirm(Window.GetWindow(this), Loc.T("PinTaskbar").TrimEnd('…'), Loc.T("PinTaskbarHow"), Loc.T("OpenInExplorer"))) FileOps.ShowInExplorer(p0);
                             }));
                             break;
                         }
@@ -585,16 +589,5 @@ namespace WinXplorer.Views
             return mi;
         }
     
-        /// <summary>Runs one of Windows' own menu commands for a file (by verb), e.g. Pin to Start. False when Windows doesn't offer it.</summary>
-        private static bool InvokeShellVerb(IntPtr hwnd, string path, string[] verbs)
-        {
-            using var m = ShellMenu.Create(hwnd, new[] { path }, Path.GetDirectoryName(path), false);
-            if (m == null) return false;
-            IEnumerable<ShellMenuItem> All(IEnumerable<ShellMenuItem> l) => l.SelectMany(x => new[] { x }.Concat(x.Children == null ? Enumerable.Empty<ShellMenuItem>() : All(x.Children)));
-            var it = All(m.ReadItems()).FirstOrDefault(x => x.Verb != null && verbs.Contains(x.Verb.ToLowerInvariant()));
-            if (it == null) return false;
-            m.Invoke(hwnd, it.Id, 0, 0);
-            return true;
-        }
 }
 }

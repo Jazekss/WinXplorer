@@ -123,6 +123,9 @@ namespace WinXplorer.Models
         /// <summary>Keyboard shortcuts changed by the user: command id → key combinations ("Ctrl+Shift+N"). Missing = default.</summary>
         public Dictionary<string, List<string>> Hotkeys { get; set; }
 
+        /// <summary>Programs added to the Start menu from here: the program → its shortcut there.</summary>
+        public Dictionary<string, string> StartShortcuts { get; set; }
+
         public double SidebarWidth { get; set; } = 220;
         public double PreviewWidth { get; set; } = 320;
 

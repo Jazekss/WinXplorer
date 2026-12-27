@@ -330,7 +330,7 @@ namespace WinXplorer.Views
 
             var kind = FileTypes.Kind(path);
             if (_hoverFilter) FilterHoverInfo();
-            if (kind == PreviewKind.None && item.Size < MaxTextBytes * 4 && FileTypes.MayBeText(path) && FileTypes.LooksLikeText(path)) kind = PreviewKind.Text;
+            if (kind == PreviewKind.None && !OfficeRender.Handles(item.Extension.ToLowerInvariant()) && item.Size < MaxTextBytes * 4 && FileTypes.MayBeText(path) && FileTypes.LooksLikeText(path)) kind = PreviewKind.Text;
             if (kind == PreviewKind.None && FileTypes.Executable.Contains(item.Extension)) { await ShowProgram(path, ct); return; }
             if (kind == PreviewKind.None && FileTypes.Archive.Contains(item.Extension) && await ShowArchive(path, ct)) return;
 
@@ -541,11 +541,16 @@ namespace WinXplorer.Views
             // quick view only when no PDF previewer is installed (that one shows every page)
             if (ext == ".pdf" && (!_quick || clsid == null) && await ShowPdf(path, ct)) return;
             if (ct.IsCancellationRequested) return;
-            // the side panel shows documents as their thumbnail or icon next to the details – Space opens the full preview
-            if (!_quick) { await ShowThumbOrIcon(path, ct); return; }
-            // Word / Excel / PowerPoint on a PC without their previewer: WinXplorer reads them itself
-            if (clsid == null && OfficeRender.Handles(ext) && await ShowOffice(path, ct)) return;
-            if (clsid == null && ext is ".docx" or ".docm" && await ShowDocxText(path, ct)) return;
+            // the side panel: Word / Excel / PowerPoint read by WinXplorer itself (quick, with or without Office), other
+            // files as their thumbnail or icon next to the details – Space opens the full preview
+            if (!_quick)
+            {
+                if (OfficeRender.Handles(ext) && await ShowOffice(path, ct) || ct.IsCancellationRequested) return;
+                await ShowThumbOrIcon(path, ct);
+                return;
+            }
+            // quick view on a PC without Office's previewers: WinXplorer's own reader there too
+            if (clsid == null && OfficeRender.Handles(ext) && await ShowOffice(path, ct) || ct.IsCancellationRequested) return;
             // Illustrator files are PDF inside: the PDF previewer shows them in full quality
             if (clsid == null && ext is ".ai" or ".ait") clsid = PreviewHandlerHost.HandlerFor(".pdf");
             if (clsid != null)
@@ -557,7 +562,7 @@ namespace WinXplorer.Views
                 {
                     if (_handlerHost != h || ct.IsCancellationRequested) return;
                     DropHandler();
-                    _ = OfficeRender.Handles(ext) ? OfficeOrThumb(path, ct) : ShowThumbOrHex(path, ct);
+                    _ = OfficeOrThumb(path, ct);
                 };
                 _handlerHost = h;
                 HandlerFrame.Child = h;
@@ -569,8 +574,8 @@ namespace WinXplorer.Views
 
         private async Task OfficeOrThumb(string path, CancellationToken ct)
         {
-            if (await ShowOffice(path, ct) || ct.IsCancellationRequested) return;
-            if (!await ShowDocxText(path, ct) && !ct.IsCancellationRequested) await ShowThumbOrHex(path, ct);
+            if (OfficeRender.Handles(Path.GetExtension(path).ToLowerInvariant()) && await ShowOffice(path, ct) || ct.IsCancellationRequested) return;
+            await ShowThumbOrHex(path, ct);
         }
 
         /// <summary>Word / Excel / PowerPoint drawn by WinXplorer (text, tables, pictures, slides) – no Office needed.</summary>
@@ -578,9 +583,10 @@ namespace WinXplorer.Views
         {
             var loaded = await Task.Run(() => OfficeRender.Load(path));
             if (loaded == null || ct.IsCancellationRequested) return false;
-            var doc = OfficeRender.Build(loaded);
+            var doc = OfficeRender.Build(loaded, !_quick);
             if (doc.Blocks.Count == 0) return false;
             DocView.Document = doc;
+            DocView.Zoom = _quick ? 100 : 80;
             ShowOnly(DocFrame);
             return true;
         }
@@ -617,45 +623,6 @@ namespace WinXplorer.Views
             var page = await Task.Run(() => PdfRender.FirstPage(path, _quick ? 2400 : 1800));
             if (page == null || ct.IsCancellationRequested) return false;
             SetImage(page, false);
-            return true;
-        }
-
-        /// <summary>The text of a .docx (it's a zip with word/document.xml) – paragraphs, tabs and line breaks.</summary>
-        private async Task<bool> ShowDocxText(string path, CancellationToken ct)
-        {
-            var text = await Task.Run(() =>
-            {
-                try
-                {
-                    using var zip = System.IO.Compression.ZipFile.OpenRead(path);
-                    var entry = zip.GetEntry("word/document.xml");
-                    if (entry == null) return null;
-                    using var s = entry.Open();
-                    var doc = System.Xml.Linq.XDocument.Load(s);
-                    System.Xml.Linq.XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-                    var sb = new StringBuilder();
-                    foreach (var p in doc.Descendants(w + "p"))
-                    {
-                        foreach (var n in p.Descendants())
-                        {
-                            if (n.Name == w + "t") sb.Append(n.Value);
-                            else if (n.Name == w + "tab") sb.Append('\t');
-                            else if (n.Name == w + "br" || n.Name == w + "cr") sb.Append('\n');
-                        }
-                        sb.Append('\n');
-                        if (sb.Length > 400_000) break;
-                    }
-                    return sb.ToString();
-                }
-                catch { return null; }
-            });
-            if (text == null || ct.IsCancellationRequested) return false;
-            Code.SyntaxHighlighting = null;
-            Code.WordWrap = true;
-            Code.ShowLineNumbers = false;
-            Code.Document = new ICSharpCode.AvalonEdit.Document.TextDocument(text);
-            ShowOnly(CodeFrame);
-            _info.Insert(0, new InfoRow { Label = Loc.T("Preview"), Value = Loc.T("DocTextOnly") });
             return true;
         }
 
