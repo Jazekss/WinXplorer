@@ -26,10 +26,140 @@ namespace WinXplorer.Services
         public static List<FileItem> Devices()
         {
             var list = new List<FileItem>();
+            var state = new List<string>();
+            _ready = true;
+            if (DeviceHelper.Plugged().Length > 0)
+            {
+                try
+                {
+                    DeviceHelper.Ask(new() { Op = "devices" }, r =>
+                    {
+                        Learn(r, FileSystem.ThisPC);
+                        if (r.Stores == 0) _ready = false;
+                        state.Add(r.Path + ":" + r.Stores);
+                        list.Add(new FileItem { Name = r.Name, FullPath = r.Path, IsDirectory = true, IsDrive = true, IsShell = true, Attributes = 0x10 });
+                    }, 6000);
+                    if (list.Count == 0) _ready = false;   // plugged in, but not in This PC yet
+                }
+                catch { _ready = false; }
+            }
+            Known = list;
+            State = string.Join("|", state);
+            return list;
+        }
+
+        /// <summary>The devices found the last time (for the sidebar, without asking Windows again).</summary>
+        public static IReadOnlyList<FileItem> Known { get; private set; } = Array.Empty<FileItem>();
+
+        /// <summary>Changes when a device comes or goes, and when it starts (or stops) showing its files.</summary>
+        public static string State { get; private set; } = "";
+
+        private static bool _ready = true;
+        /// <summary>A phone is plugged in but doesn't show its files yet (locked, or only charging) – worth looking again soon.</summary>
+        public static bool Waiting => !_ready;
+
+        /// <summary>The device itself, not something on it.</summary>
+        public static bool IsRoot(string path) => Is(path) && path.IndexOf(@"\\?\") is var i and >= 0 && path.IndexOf('\\', i + 4) < 0;
+
+        /// <summary>After a phone was plugged in again or changed its USB mode: nothing remembered about it is trusted.</summary>
+        public static void Reset()
+        {
+            lock (_pidls) _pidls.Clear();
+            DeviceHelper.Renew();
+        }
+
+        /// <summary>What is inside a device folder; <paramref name="progress"/> gets the list so far now and then (big folders take a while).</summary>
+        public static List<FileItem> List(string path, bool showHidden, CancellationToken ct, Action<List<FileItem>> progress = null)
+        {
+            var list = new List<FileItem>();
+            long last = Environment.TickCount64;
+            void Read()
+            {
+                list.Clear();
+                DeviceHelper.Ask(new() { Op = "list", Path = path, Id = Id(path), Hidden = showHidden }, r =>
+                {
+                    Learn(r, path);
+                    list.Add(new FileItem
+                    {
+                        Name = r.Name, FullPath = r.Path, IsDirectory = r.Dir, IsShell = true, Attributes = r.Dir ? 0x10u : 0x80u, Size = r.Size,
+                        Modified = r.Modified > 0 ? new DateTime(r.Modified) : DateTime.MinValue, Created = r.Created > 0 ? new DateTime(r.Created) : DateTime.MinValue,
+                    });
+                    if (progress == null || Environment.TickCount64 - last < 700) return;
+                    progress(new List<FileItem>(list));
+                    last = Environment.TickCount64;
+                }, 10000, ct);
+            }
+            try { Read(); }
+            catch (Exception ex) when (ex is not OperationCanceledException && Id(path) != null)
+            {
+                // its remembered id may be from before the phone was plugged in again: find the folder anew, by its name
+                Reset();
+                try { Read(); }
+                catch (Exception ex2) when (ex2 is not OperationCanceledException) { throw Trouble(ex2); }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { throw Trouble(ex); }
+            // the phone answers, but shows no storage: say what to do on the phone instead of "empty folder"
+            if (list.Count == 0 && IsRoot(path)) { _ready = false; throw new IOException(Loc.T("PhoneLocked")); }
+            return list;
+        }
+
+        private static Exception Trouble(Exception ex)
+        {
+            _ready = false;   // look again in a moment
+            return new IOException(Loc.T(DeviceHelper.Plugged().Length == 0 ? "PhoneGone" : "PhoneNotResponding"), ex);
+        }
+
+        private static readonly Dictionary<string, string> _names = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, string> _parents = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Remembers what the helper told about an item: its name, the folder it is in and the shell's id.</summary>
+        private static void Learn(DeviceHelper.Reply r, string parent)
+        {
+            lock (_names) { if (_names.Count > 40000) { _names.Clear(); _parents.Clear(); } _names[r.Path] = r.Name; _parents[r.Path] = parent; }
+            if (r.Id != null) lock (_pidls) { if (_pidls.Count > 20000) _pidls.Clear(); _pidls[r.Path] = r.Id; }
+        }
+
+        private static byte[] Id(string path) { lock (_pidls) return _pidls.TryGetValue(path, out var b) ? b : null; }
+
+        /// <summary>Asks the helper about one item (its name, parent and id are remembered).</summary>
+        private static bool Look(string path)
+        {
             try
             {
-                Sta(() =>
-                {
+                DeviceHelper.Reply item = null, parent = null;
+                DeviceHelper.Ask(new() { Op = "item", Path = path, Id = Id(path) }, r => { if (item == null) item = r; else parent = r; }, 5000);
+                if (item == null) return false;
+                item.Path = path;
+                Learn(item, parent != null && Is(parent.Path) ? parent.Path : FileSystem.ThisPC);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>The folder above (This PC for a device itself).</summary>
+        public static string Parent(string path)
+        {
+            lock (_names) if (_parents.TryGetValue(path, out var p)) return p;
+            Look(path);
+            lock (_names) return _parents.TryGetValue(path, out var p2) ? p2 : FileSystem.ThisPC;
+        }
+
+        /// <summary>The name Windows shows for it ("Galaxy S23", "Internal storage", "DCIM").</summary>
+        public static string DisplayName(string path)
+        {
+            lock (_names) if (_names.TryGetValue(path, out var n)) return n;
+            Look(path);
+            lock (_names) return _names.TryGetValue(path, out var n2) ? n2 : path[(path.LastIndexOf('\\') + 1)..];
+        }
+
+        // ---------------- in the helper process ----------------
+        /// <summary>Answers one question of WinXplorer (see DeviceHelper), reading the device through the shell.</summary>
+        internal static void Serve(DeviceHelper.Request q, Action<DeviceHelper.Reply> send)
+        {
+            if (q.Id != null && q.Path != null) lock (_pidls) _pidls[q.Path] = q.Id;
+            switch (q.Op)
+            {
+                case "devices":
                     foreach (var (it, attrs) in Children(ThisPcId))
                     {
                         try
@@ -37,107 +167,50 @@ namespace WinXplorer.Services
                             if ((attrs & SFGAO_FILESYSTEM) != 0 || (attrs & SFGAO_FOLDER) == 0) continue;
                             var parsing = Name(it, SIGDN_DESKTOPABSOLUTEPARSING);
                             if (parsing == null || !parsing.Contains(@"\\?\")) continue;   // devices only (not network places, Linux…)
+                            int stores = 0;
                             Remember(parsing, it);
-                            list.Add(new FileItem
+                            try { foreach (var (st, _) in Children(parsing)) { stores++; Marshal.ReleaseComObject(st); } } catch { }
+                            send(new() { Name = Name(it, SIGDN_NORMALDISPLAY) ?? parsing, Path = parsing, Dir = true, Id = Id(parsing), Stores = stores });
+                        }
+                        finally { Marshal.ReleaseComObject(it); }
+                    }
+                    break;
+                case "list":
+                    foreach (var (it, attrs) in Children(q.Path))
+                    {
+                        try
+                        {
+                            if (!q.Hidden && (attrs & SFGAO_HIDDEN) != 0) continue;
+                            bool dir = (attrs & SFGAO_FOLDER) != 0 && (attrs & SFGAO_STREAM) == 0;
+                            var parsing = Name(it, SIGDN_DESKTOPABSOLUTEPARSING);
+                            if (parsing == null) continue;
+                            Remember(parsing, it);
+                            var name = dir ? Name(it, SIGDN_NORMALDISPLAY) : Str(it, PKEY_FileName) ?? Name(it, SIGDN_PARENTRELATIVEEDITING) ?? Name(it, SIGDN_NORMALDISPLAY);
+                            send(new()
                             {
-                                Name = Name(it, SIGDN_NORMALDISPLAY) ?? parsing, FullPath = parsing,
-                                IsDirectory = true, IsDrive = true, IsShell = true, Attributes = 0x10,
+                                Name = name ?? "?", Path = parsing, Dir = dir, Id = Id(parsing), Size = dir ? 0 : (long)U64(it, PKEY_Size),
+                                Modified = Time(it, PKEY_DateModified).Ticks, Created = Time(it, PKEY_DateCreated).Ticks,
                             });
                         }
                         finally { Marshal.ReleaseComObject(it); }
                     }
-                    return 0;
-                }, 4000);
-            }
-            catch { }
-            Known = list;
-            return list;
-        }
-
-        /// <summary>The devices found the last time (for the sidebar, without asking Windows again).</summary>
-        public static IReadOnlyList<FileItem> Known { get; private set; } = Array.Empty<FileItem>();
-
-        /// <summary>Something that changes when a device is plugged in or out.</summary>
-        public static string Signature(IEnumerable<FileItem> list) => string.Join("|", list.Select(d => d.FullPath));
-
-        /// <summary>What is inside a device folder.</summary>
-        public static List<FileItem> List(string path, bool showHidden, CancellationToken ct)
-        {
-            return Sta(() =>
-            {
-                var list = new List<FileItem>();
-                foreach (var (it, attrs) in Children(path))
-                {
+                    break;
+                case "item":   // the item, then the folder it is in
+                    var item = Item(q.Path);
                     try
                     {
-                        if (ct.IsCancellationRequested) break;
-                        if (!showHidden && (attrs & SFGAO_HIDDEN) != 0) continue;
-                        bool dir = (attrs & SFGAO_FOLDER) != 0 && (attrs & SFGAO_STREAM) == 0;
-                        var parsing = Name(it, SIGDN_DESKTOPABSOLUTEPARSING);
-                        if (parsing == null) continue;
-                        Remember(parsing, it);
-                        string name = dir ? Name(it, SIGDN_NORMALDISPLAY) : Str(it, PKEY_FileName) ?? Name(it, SIGDN_PARENTRELATIVEEDITING) ?? Name(it, SIGDN_NORMALDISPLAY);
-                        list.Add(new FileItem
-                        {
-                            Name = name ?? "?", FullPath = parsing, IsDirectory = dir, IsShell = true,
-                            Attributes = dir ? 0x10u : 0x80u,
-                            Size = dir ? 0 : (long)U64(it, PKEY_Size),
-                            Modified = Time(it, PKEY_DateModified), Created = Time(it, PKEY_DateCreated),
-                        });
-                    }
-                    finally { Marshal.ReleaseComObject(it); }
-                }
-                return list;
-            }, 60000) ?? throw new IOException(Loc.T("NotResponding"));
-        }
-
-        /// <summary>The folder above (This PC for a device itself).</summary>
-        public static string Parent(string path)
-        {
-            try
-            {
-                return Sta(() =>
-                {
-                    var it = Item(path);
-                    try
-                    {
-                        it.GetParent(out var pp);
-                        if (pp == IntPtr.Zero) return FileSystem.ThisPC;
-                        var parent = (IShellItem2)Marshal.GetObjectForIUnknown(pp);
+                        Remember(q.Path, item);
+                        send(new() { Name = Name(item, SIGDN_NORMALDISPLAY) ?? q.Path[(q.Path.LastIndexOf('\\') + 1)..], Path = q.Path, Id = Id(q.Path) });
+                        item.GetParent(out var pp);
+                        if (pp == IntPtr.Zero) break;
+                        var up = (IShellItem2)Marshal.GetObjectForIUnknown(pp);
                         Marshal.Release(pp);
-                        try
-                        {
-                            var p = Name(parent, SIGDN_DESKTOPABSOLUTEPARSING);
-                            return Is(p) ? p : FileSystem.ThisPC;
-                        }
-                        finally { Marshal.ReleaseComObject(parent); }
+                        try { send(new() { Name = Name(up, SIGDN_NORMALDISPLAY), Path = Name(up, SIGDN_DESKTOPABSOLUTEPARSING) }); }
+                        finally { Marshal.ReleaseComObject(up); }
                     }
-                    finally { Marshal.ReleaseComObject(it); }
-                }, 3000) ?? FileSystem.ThisPC;
+                    finally { Marshal.ReleaseComObject(item); }
+                    break;
             }
-            catch { return FileSystem.ThisPC; }
-        }
-
-        private static readonly Dictionary<string, string> _names = new(StringComparer.OrdinalIgnoreCase);
-
-        /// <summary>The name Windows shows for it ("Galaxy S23", "Internal storage", "DCIM").</summary>
-        public static string DisplayName(string path)
-        {
-            lock (_names) if (_names.TryGetValue(path, out var n)) return n;
-            string name = null;
-            try
-            {
-                name = Sta(() =>
-                {
-                    var it = Item(path);
-                    try { return Name(it, SIGDN_NORMALDISPLAY); }
-                    finally { Marshal.ReleaseComObject(it); }
-                }, 3000);
-            }
-            catch { }
-            name ??= path[(path.LastIndexOf('\\') + 1)..];
-            lock (_names) _names[path] = name;
-            return name;
         }
 
         /// <summary>The way up to it, for the address bar: (name, path) from the device down to this folder.</summary>
@@ -237,21 +310,6 @@ namespace WinXplorer.Services
         }
 
         // ---------------- helpers ----------------
-        /// <summary>Runs shell work on its own STA thread (portable devices answer there) and waits for it.</summary>
-        private static T Sta<T>(Func<T> work, int timeoutMs)
-        {
-            if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA && System.Windows.Application.Current?.Dispatcher.CheckAccess() != true)
-                return work();
-            T result = default;
-            Exception error = null;
-            var t = new Thread(() => { try { result = work(); } catch (Exception ex) { error = ex; } }) { IsBackground = true, Name = "ShellDevice" };
-            t.SetApartmentState(ApartmentState.STA);
-            t.Start();
-            if (!t.Join(timeoutMs)) return default;
-            if (error != null) throw error;
-            return result;
-        }
-
         private static IShellItem2 Item(string path)
         {
             var pidl = Pidl(path);
@@ -299,29 +357,24 @@ namespace WinXplorer.Services
                 Marshal.Copy(b, 0, m, b.Length);
                 return m;
             }
-            if (SHParseDisplayName(path, IntPtr.Zero, out var pidl, 0, out _) == 0 && pidl != IntPtr.Zero) return pidl;
-            if (!Is(path)) return IntPtr.Zero;
-            // walk down from the nearest folder that is known, looking at what each one holds
-            int cut = path.LastIndexOf('\\');
-            if (cut <= ThisPcId.Length) return IntPtr.Zero;
-            var parent = path[..cut];
-            try
+            if (Is(path) && !DeviceHelper.IsHelper) Look(path);   // WinXplorer itself never asks the phone
+            else
             {
-                Sta(() =>
+                if (SHParseDisplayName(path, IntPtr.Zero, out var pidl, 0, out _) == 0 && pidl != IntPtr.Zero) return pidl;
+                if (!Is(path)) return IntPtr.Zero;
+                // walk down from the nearest folder that is known, looking at what each one holds
+                int cut = path.LastIndexOf('\\');
+                if (cut <= ThisPcId.Length) return IntPtr.Zero;
+                try
                 {
-                    foreach (var (it, _) in Children(parent))
+                    foreach (var (it, _) in Children(path[..cut]))
                     {
-                        try
-                        {
-                            var p = Name(it, SIGDN_DESKTOPABSOLUTEPARSING);
-                            if (p != null) Remember(p, it);
-                        }
+                        try { if (Name(it, SIGDN_DESKTOPABSOLUTEPARSING) is { } p) Remember(p, it); }
                         finally { Marshal.ReleaseComObject(it); }
                     }
-                    return 0;
-                }, 20000);
+                }
+                catch { }
             }
-            catch { }
             lock (_pidls) _pidls.TryGetValue(path, out b);
             if (b == null) return IntPtr.Zero;
             var mm = Marshal.AllocCoTaskMem(b.Length);

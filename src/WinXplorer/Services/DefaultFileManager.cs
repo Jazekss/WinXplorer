@@ -20,6 +20,7 @@ namespace WinXplorer.Services
 
         public static void Apply(bool on)
         {
+            if (AppState.IsTest) return;   // tests never touch the real registry
             try { if (on) Enable(); else Disable(); } catch { }
         }
 

@@ -62,6 +62,7 @@ namespace WinXplorer.Views
             _stage.Children.Add(SideZone(true, side));
             _stage.Children.Add(SideZone(false, side));
             _stage.Children.Add(_bar);
+            _stage.Children.Add(_bar.Notice);
             _stage.Children.Add(BuildResume());
             var fsBtn = new Button { Style = (Style)FindResource("IconBtn"), Width = 34, Height = 30, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 10, 0), ToolTip = Loc.T("Fullscreen") + "  (F)", Content = new TextBlock { Text = "", Style = (Style)FindResource("Glyph"), FontSize = 14 } };
             fsBtn.Click += (_, _) => Fullscreen();

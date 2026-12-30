@@ -487,18 +487,28 @@ namespace WinXplorer.ViewModels
             else if (!refresh) _loadedPath = null;
 
             // progress bar only for slow folders; "done" stops a late timer from switching it on after loading finished
-            bool done = false;
+            bool done = false, partial = false;
             _ = Task.Delay(fromCache ? 400 : 120).ContinueWith(_ => Application.Current?.Dispatcher.BeginInvoke(() => { if (!done && _cts == cts && !cts.IsCancellationRequested) IsLoading = true; }));
             List<FileItem> list = null;
             string error = null;
             try
             {
                 // own thread: a hung network share must not block thread-pool work (thumbnails, other panes)
-                bool inArchive = InArchive;
+                bool inArchive = InArchive, device = ShellDevices.Is(path);
+                // a phone's big folder (thousands of photos) comes in slowly: show what is here already
+                void Partial(List<FileItem> some) => Application.Current?.Dispatcher.BeginInvoke(() =>
+                {
+                    if (_cts != cts || cts.IsCancellationRequested || done || refresh || fromCache) return;
+                    bool begun = _all.Count > 0 && Error == null && _loadedPath == path;
+                    _all = some; Error = null; _loadedPath = path;
+                    if (begun) MergeView(); else ApplyView(false);
+                    partial = true;
+                });
                 var work = Task.Factory.StartNew(() => path == FileSystem.ThisPC ? FileSystem.Drives() : inArchive ? Archives.List(path, cts.Token)
-                        : ShellDevices.Is(path) ? ShellDevices.List(path, hidden, cts.Token) : FileSystem.List(path, hidden, cts.Token),
+                        : ShellDevices.Is(path) ? ShellDevices.List(path, hidden, cts.Token, Partial) : FileSystem.List(path, hidden, cts.Token),
                     cts.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-                var first = await Task.WhenAny(work, Task.Delay(LoadTimeoutMs, cts.Token).ContinueWith(_ => { }));
+                // (a phone has its own limit: how long it says nothing, not how long the whole folder takes)
+                var first = await Task.WhenAny(work, Task.Delay(device ? Timeout.Infinite : LoadTimeoutMs, cts.Token).ContinueWith(_ => { }));
                 if (first == work) list = await work;
                 else if (!cts.IsCancellationRequested) error = Loc.T("NotResponding");
             }
@@ -547,10 +557,10 @@ namespace WinXplorer.ViewModels
             }
             _all = list;
             Error = null;
-            ApplyView(false);
+            if (partial) MergeView(); else ApplyView(false);   // partly shown already: the view stays where the user scrolled it
             _loadedPath = path;
             Watch(path);
-            SelectAfterLoad();
+            if (!partial || select is { Count: > 0 }) SelectAfterLoad();
         }
 
         private FileItem[] ComputeView()

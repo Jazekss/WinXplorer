@@ -12,6 +12,13 @@ namespace WinXplorer.Services
         /// <summary>%LOCALAPPDATA%\JKapps\WinXplorer – settings, index, logs (moved here from the old %APPDATA%\WinXplorer on first start).</summary>
         public static readonly string DataDir = InitDataDir();
 
+        /// <summary>Running with a separate test data folder (WINXPLORER_DATA).</summary>
+        internal static bool IsTest => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WINXPLORER_DATA"));
+
+        /// <summary>A test switch from the environment; only counts together with a separate test data folder.</summary>
+        internal static string Test(string name) =>
+            !IsTest ? null : Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : null;
+
         private static string InitDataDir()
         {
             // tests: a separate data folder, so they never touch the user's own settings and windows

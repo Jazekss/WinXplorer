@@ -50,7 +50,8 @@ namespace WinXplorer.Services
         public static bool Takes(App a, string file)
         {
             var ext = Path.GetExtension(file);
-            return Images.Contains(ext) || a.Texts && Texts.Contains(ext);
+            // pictures go to AniSprite; into a note they are dragged or pasted
+            return a.Texts ? Texts.Contains(ext) : Images.Contains(ext);
         }
 
         private static string Inbox(App a)

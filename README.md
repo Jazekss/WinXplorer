@@ -20,6 +20,9 @@ Control Panel and Recycle Bin stay with Windows. Switch it off – or uninstall 
 
 ## What's new in 0.2
 
+- **0.2.11: phones that always open** – a phone is read by a small helper process, so its folders show also after *File transfer* is switched on or the cable is plugged in again, and by themselves, without Refresh; big photo folders fill in while they load. A locked phone says what to do
+- **0.2.11: missing Microsoft packages** – a picture or video Windows can't show names the package it needs, with a button to its Microsoft Store page (side panel, viewer, picture & video view, full screen)
+- **0.2.11: updates in the background** – the new version downloads while you work, then WinXplorer only restarts with its windows and tabs (now, or when you close it). Uninstalling removes the settings, search index and registry entries too
 - **0.2.10: Office files without Office** – the details panel shows what is in Word, Excel and PowerPoint files, also the old .doc / .xls / .ppt, OpenDocument and RTF (text, tables and slides in a simplified layout); before it showed only their icon. Programs can be added to the Start menu's app list from the right-click menu
 - **0.2.9: menu templates** – the menu builder fills every menu with one click, with the programs found on your PC (Photoshop, VLC, Notepad++…); pictures and texts can be sent straight to AniSprite and Note+. Copying, renaming and deleting in Program Files and other protected folders asks for permission once instead of twice; drive bars turn orange, then red as a drive fills up
 - **0.2.8: archive passwords done right** – a wrong password is said in the password window and can be typed again (no more broken files or "size does not match" errors), the password is asked for every action with a "don't ask again while the archive is open" box, an eye shows what you type, and the menu says *Extract to folder "name"*

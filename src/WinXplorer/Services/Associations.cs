@@ -22,6 +22,7 @@ namespace WinXplorer.Services
 
         public static void Apply(bool on)
         {
+            if (AppState.IsTest) return;   // tests never touch the real registry
             try { if (on) Register(); else Unregister(); } catch { }
         }
 
@@ -107,6 +108,7 @@ namespace WinXplorer.Services
         /// <summary>.wxv files open in WinXplorer and get their icon in Explorer too (current user only, no admin rights).</summary>
         public static void ApplyViewFiles(bool on)
         {
+            if (AppState.IsTest) return;   // tests never touch the real registry
             try
             {
                 using var classes = Registry.CurrentUser.CreateSubKey(@"Software\Classes");
@@ -143,6 +145,25 @@ namespace WinXplorer.Services
                 }
                 using (var x = classes.CreateSubKey(".wxv")) x.SetValue(null, ViewProgId);
                 Native.SHChangeNotify(0x08000000 /*SHCNE_ASSOCCHANGED*/, 0, IntPtr.Zero, IntPtr.Zero);
+            }
+            catch { }
+        }
+
+        /// <summary>The uninstaller: empty registry keys left where WinXplorer's entries were, and the "open again after restart" entry.</summary>
+        public static void RemoveLeftovers()
+        {
+            if (AppState.IsTest) return;   // tests never touch the real registry
+            try
+            {
+                using (var once = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\RunOnce", true)) once?.DeleteValue("WinXplorerRestore", false);
+                using var classes = Registry.CurrentUser.OpenSubKey(@"Software\Classes", true);
+                if (classes == null) return;
+                foreach (var e in Exts)
+                    foreach (var key in new[] { $@"SystemFileAssociations\{e}\shell", $@"SystemFileAssociations\{e}", e + @"\OpenWithProgids", e })
+                    {
+                        using (var k = classes.OpenSubKey(key)) if (k == null || k.SubKeyCount > 0 || k.ValueCount > 0) continue;
+                        try { classes.DeleteSubKey(key, false); } catch { }
+                    }
             }
             catch { }
         }

@@ -29,6 +29,8 @@ namespace WinXplorer
         private readonly DispatcherTimer _previewTimer;
         private readonly DispatcherTimer _deviceTimer;
         private bool _volumeChanged;
+        private string _plugged = "";
+        private int _deviceLooks;
         private PaneViewModel _watchedPane;
 
         public static readonly DependencyProperty TabWidthProperty =
@@ -93,13 +95,18 @@ namespace WinXplorer
                 _deviceTimer.Stop();
                 bool volumes = _volumeChanged;
                 _volumeChanged = false;
-                // a phone / camera has no drive letter: Windows only says "devices changed" – look whether one came or went
-                var before = ShellDevices.Signature(ShellDevices.Known);
-                var now = ShellDevices.Signature(await System.Threading.Tasks.Task.Run(ShellDevices.Devices));
-                if (!volumes && now == before) return;
-                VM.Sidebar.Rebuild();
+                // a phone / camera has no drive letter: Windows only says "devices changed" – look whether one came, went or
+                // (allowed "File transfer" on the phone) began to show its files; that last one Windows doesn't announce
+                var before = ShellDevices.State;
+                var plugged = DeviceHelper.Plugged();
+                bool replug = plugged != _plugged;
+                _plugged = plugged;
+                await System.Threading.Tasks.Task.Run(() => { if (replug) ShellDevices.Reset(); ShellDevices.Devices(); });
+                bool changed = ShellDevices.State != before;
+                if (volumes || changed) VM.Sidebar.Rebuild();
                 foreach (var p in VM.AllPanes.ToList())
-                    if (p.IsThisPC) p.Refresh();
+                    if (p.IsThisPC ? volumes || changed : ShellDevices.Is(p.Path) && (changed || replug || p.HasError) && !ShellDevices.Waiting) p.Refresh();
+                if (ShellDevices.Waiting && ++_deviceLooks <= 100) { _deviceTimer.Interval = TimeSpan.FromSeconds(3); _deviceTimer.Start(); }
             };
             _deviceTimer.Start();   // phones already plugged in when WinXplorer starts
 
@@ -155,7 +162,7 @@ namespace WinXplorer
             ThemeManager.ThemeChanged += () => ThemeManager.ApplyWindowFrame(Hwnd);
             Closing += OnClosing;
             PreviewKeyDown += OnPreviewKeyDown;
-            Activated += (_, _) => { FileOps.ValidateCut(); _shellLink?.Activated(); VM.Sidebar.RefreshUsage(); };
+            Activated += (_, _) => { FileOps.ValidateCut(); _shellLink?.Activated(); VM.Sidebar.RefreshUsage(); Preview.RetryAfterStore(VM.ActivePane); };
             FileOps.SpaceChanged += () =>
             {
                 VM.Sidebar.RefreshUsage(true);
@@ -294,6 +301,8 @@ namespace WinXplorer
             if (msg == 0x0219 /*WM_DEVICECHANGE*/ && (w.ToInt32() is 0x8000 or 0x8004 or 0x0007 /*DBT_DEVNODES_CHANGED: phones*/))
             {
                 if (w.ToInt32() != 0x0007) _volumeChanged = true;
+                _deviceLooks = 0;
+                _deviceTimer.Interval = TimeSpan.FromMilliseconds(800);
                 _deviceTimer.Stop(); _deviceTimer.Start();
             }
             return IntPtr.Zero;
@@ -910,7 +919,10 @@ namespace WinXplorer
         private void Terminal_Click(object s, RoutedEventArgs e) => FileOps.OpenTerminal(Pane?.Path);
         private void Donate_Click(object s, RoutedEventArgs e) => FileOps.OpenUrl(AppState.DonateUrl);
 
-        private void Update_Click(object s, RoutedEventArgs e) => UpdateWindow.ShowFor(this, UpdateCheck.Available);
+        private void Update_Click(object s, RoutedEventArgs e) => ShowUpdate(UpdateCheck.Available);
+
+        internal void ShowUpdate(UpdateCheck.Info info, bool skipped = false) =>
+            UpdateBubble.Show(this, UpdateBtn.IsVisible ? UpdateBtn : (UIElement)Content, info, skipped);
 
         /// <summary>A newer version was found: the pulsing button; the window only the first time for this version.</summary>
         private void OnUpdateFound()
@@ -926,7 +938,7 @@ namespace WinXplorer
                 UpdateGlyph.BeginAnimation(OpacityProperty, pulse);
             }
             if (UpdateCheck.ShouldAnnounce(info) && (IsActive || Application.Current.Windows.OfType<MainWindow>().All(w => !w.IsActive)))
-                UpdateWindow.ShowFor(this, info);
+                Dispatcher.BeginInvoke(new Action(() => ShowUpdate(info, UpdateCheck.Skipped(info))), DispatcherPriority.Loaded);   // the button is laid out by then
         }
 
         private void Split_Click(object sender, RoutedEventArgs e)

@@ -101,18 +101,17 @@ namespace WinXplorer.Views
                 Remember(item.FullPath, r);
             }
             Status.Text = r.image == null ? Loc.T("NoCodec") : "";
-            if (r.image == null && FileTypes.MissingCodec(item.FullPath) is { } codec)
+            if (r.image == null && FileTypes.MissingForImage(item.FullPath) is { Count: > 0 } need)
             {
-                // a link per Store extension this format needs (free, from Microsoft)
-                Status.Text = Loc.F("CodecMissing", Loc.T(codec.nameKey)) + "\n\n";
-                for (int i = 0; i < codec.storeIds.Length; i++)
+                // a link per Store package this format needs
+                Status.Text = Loc.T("CodecNeeded") + "\n\n";
+                foreach (var n in need)
                 {
-                    var sid = codec.storeIds[i];
-                    var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(Loc.T("GetCodec") + (codec.storeIds.Length > 1 ? $" ({i + 1})" : "")));
-                    link.Click += (_, _) => FileTypes.OpenStore(sid);
+                    var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(n.GetText));
+                    link.Click += (_, _) => { _cache.Remove(item.FullPath); FileTypes.OpenStore(n.Id); };
                     link.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "AccentTextBrush");
-                    if (i > 0) Status.Inlines.Add(new System.Windows.Documents.Run("    "));
                     Status.Inlines.Add(link);
+                    Status.Inlines.Add(new System.Windows.Documents.Run("\n"));
                 }
             }
             Img.Source = r.image;

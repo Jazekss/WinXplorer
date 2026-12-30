@@ -83,6 +83,7 @@ namespace WinXplorer.Views
             _bottom.Child = bottom;
             _bottom.Background = new LinearGradientBrush(Colors.Transparent, Color.FromArgb(0xC0, 0, 0, 0), 90);
             _root.Children.Add(_bottom);
+            _root.Children.Add(_bar.Notice);
             Content = _root;
 
             _idle.Tick += (_, _) => { if (!_bottom.IsMouseOver) SetChrome(false); };

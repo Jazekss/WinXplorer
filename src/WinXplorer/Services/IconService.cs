@@ -41,7 +41,7 @@ namespace WinXplorer.Services
             }
             var ext = f.Extension;
             if (f.InArchive) return UsesOwnIcon(ext) ? FileIcons.Small(ext) : Generic(ext, Native.FILE_ATTRIBUTE_NORMAL);
-            if (OwnIconExts.Contains(ext)) needsOwn = true;
+            if (OwnIconExts.Contains(ext)) needsOwn = !f.IsShell;
             else if (UsesOwnIcon(ext)) return FileIcons.Small(ext);
             return Generic(ext, Native.FILE_ATTRIBUTE_NORMAL);
         }
@@ -181,9 +181,13 @@ namespace WinXplorer.Services
             catch { return GetPathIcon(path, large); }
         }
 
-        [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHGetFileInfoW")]
-        private static extern IntPtr SHGetFileInfoPidl(IntPtr pidl, uint attr, ref Native.SHFILEINFO info, uint size, uint flags);
-        private const uint SHGFI_PIDL = 0x8;
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct SHSTOCKICONINFO
+        {
+            public uint cbSize; public IntPtr hIcon; public int iSysImageIndex, iIcon;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szPath;
+        }
+        [DllImport("shell32.dll")] private static extern int SHGetStockIconInfo(uint siid, uint flags, ref SHSTOCKICONINFO info);
 
         private static ImageSource FromShell(string path, uint attr, uint flags)
         {
@@ -191,11 +195,12 @@ namespace WinXplorer.Services
             IntPtr r;
             if (ShellDevices.Is(path))
             {
-                // a phone: no file path, only a shell name
-                var pidl = ShellDevices.Pidl(path);
-                if (pidl == IntPtr.Zero) return null;
-                try { r = SHGetFileInfoPidl(pidl, 0, ref info, (uint)Marshal.SizeOf(info), flags | SHGFI_PIDL); }
-                finally { ShellDevices.ILFree(pidl); }
+                // a phone: Windows' own phone picture; asking the phone for its icon could hang when it is being unplugged
+                if (!ShellDevices.IsRoot(path)) return FolderIcon;
+                var st = new SHSTOCKICONINFO { cbSize = (uint)Marshal.SizeOf<SHSTOCKICONINFO>() };
+                if (SHGetStockIconInfo(99 /*SIID_DEVICECELLPHONE*/, flags & (Native.SHGFI_ICON | Native.SHGFI_SMALLICON), ref st) != 0) return FolderIcon;
+                info.hIcon = st.hIcon;
+                r = (IntPtr)1;
             }
             else r = Native.SHGetFileInfoW(path, attr, ref info, (uint)Marshal.SizeOf(info), flags);
             if (r == IntPtr.Zero || info.hIcon == IntPtr.Zero) return null;

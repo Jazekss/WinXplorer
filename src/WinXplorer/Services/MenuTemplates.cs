@@ -151,7 +151,7 @@ namespace WinXplorer.Services
                 foreach (var p in found.Where(p => p.Row).Take(Math.Min(3, 8 - menu.Row.Count)))
                     menu.Row.Add(Ensure(p, added).Id);
                 if (key is "image" or "item" or "document")
-                    foreach (var p in OwnApps().Where(p => key == "image" || p.Name == "Note+"))
+                    foreach (var p in OwnApps().Where(p => (p.Name == "Note+") != (key == "image")))
                         direct.Add(Ensure(p, added).Id);
                 foreach (var p in found)
                 {

@@ -460,7 +460,7 @@ namespace WinXplorer.Views
                 try
                 {
                     var i = await UpdateCheck.CheckNow();
-                    if (i != null) UpdateWindow.ShowFor(Window.GetWindow(this), i);
+                    if (i != null) _ = Dispatcher.BeginInvoke(new Action(() => (Window.GetWindow(this) as MainWindow)?.ShowUpdate(i)), System.Windows.Threading.DispatcherPriority.Background);
                     else Notify.Show(Loc.T("UpdateNone"));
                 }
                 catch (Exception ex) { Notify.Show(Loc.T("UpdateFailed") + " " + ex.Message); }

@@ -4,27 +4,44 @@
 #ifndef AppVersion
   #define AppVersion "0.1.0"
 #endif
+; ISCC /DTestName=WinXplorerTest builds a harmless copy for trying out installing, updating and uninstalling next to the
+; real WinXplorer: its own id, folders and data, current user only, and it never touches the real registry entries
+#ifdef TestName
+  #define App TestName
+  #define Id "{{7B0C6B0E-6E55-4C0B-9B57-3F1D5E0A7E57}"
+#else
+  #define App "WinXplorer"
+  #define Id "{{2D784AD2-0C79-4041-96B3-A4656BD75681}"
+#endif
 
 [Setup]
-AppId={{2D784AD2-0C79-4041-96B3-A4656BD75681}
-AppName=WinXplorer
+AppId={#Id}
+AppName={#App}
 AppVersion={#AppVersion}
-AppVerName=WinXplorer {#AppVersion}
+AppVerName={#App} {#AppVersion}
 AppPublisher=Jazekss
 AppPublisherURL=https://buymeacoffee.com/jazeknom
-DefaultDirName={autopf}\JKapps\WinXplorer
+DefaultDirName={autopf}\JKapps\{#App}
 DisableProgramGroupPage=yes
 DisableDirPage=auto
+#ifdef TestName
+PrivilegesRequired=lowest
+#else
 PrivilegesRequired=admin
+#endif
 PrivilegesRequiredOverridesAllowed=dialog
 UsePreviousAppDir=no
 OutputDir=..\artifacts
-OutputBaseFilename=WinXplorer-Setup-{#AppVersion}
+OutputBaseFilename={#App}-Setup-{#AppVersion}
 SetupIconFile=..\src\WinXplorer\Assets\WinXplorer.ico
 UninstallDisplayIcon={app}\WinXplorer.exe
-UninstallDisplayName=WinXplorer
+UninstallDisplayName={#App}
+#ifdef TestName
+Compression=zip/1
+#else
 Compression=lzma2/ultra64
 SolidCompression=yes
+#endif
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
@@ -72,14 +89,15 @@ Source: "..\artifacts\app\*"; DestDir: "{app}"; Flags: ignoreversion recursesubd
 [Registry]
 ; JKapps convention: Program Files\JKapps\<App>, %LOCALAPPDATA%\JKapps\<App>, registry Software\JKapps\<App>
 Root: HKA; Subkey: "Software\JKapps"; Flags: uninsdeletekeyifempty
-Root: HKA; Subkey: "Software\JKapps\WinXplorer"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\JKapps\WinXplorer"; ValueType: string; ValueName: "InstallPath"; ValueData: "{app}"
-Root: HKA; Subkey: "Software\JKapps\WinXplorer"; ValueType: string; ValueName: "Version"; ValueData: "{#AppVersion}"
+Root: HKA; Subkey: "Software\JKapps\{#App}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\JKapps\{#App}"; ValueType: string; ValueName: "InstallPath"; ValueData: "{app}"
+Root: HKA; Subkey: "Software\JKapps\{#App}"; ValueType: string; ValueName: "Version"; ValueData: "{#AppVersion}"
 
 [Icons]
-Name: "{autoprograms}\WinXplorer"; Filename: "{app}\WinXplorer.exe"
-Name: "{autodesktop}\WinXplorer"; Filename: "{app}\WinXplorer.exe"; Tasks: desktopicon
+Name: "{autoprograms}\{#App}"; Filename: "{app}\WinXplorer.exe"
+Name: "{autodesktop}\{#App}"; Filename: "{app}\WinXplorer.exe"; Tasks: desktopicon
 
+#ifndef TestName
 [Run]
 ; first start after installing is slow because the antivirus scans every new DLL as it is loaded:
 ; load them all once here (hidden), so the user's first start is a normal one
@@ -87,22 +105,31 @@ Filename: "{app}\WinXplorer.exe"; Parameters: "--warmup"; StatusMsg: "Preparing 
 ; windows closed for the update (WinXplorer saved them when Windows asked it to close): all of them again, with their tabs
 Filename: "{app}\WinXplorer.exe"; Parameters: "--restore-windows"; Description: "{cm:ReopenWindows}"; Flags: postinstall waituntilterminated runasoriginaluser; Check: HasWindowsToRestore
 Filename: "{app}\WinXplorer.exe"; Description: "{cm:LaunchProgram,WinXplorer}"; Flags: nowait postinstall skipifsilent runasoriginaluser; Check: not HasWindowsToRestore
+; updated from WinXplorer itself (silent): open it again even when no window was left to restore – unless it was put off
+; until WinXplorer was closed (/NORUN)
+Filename: "{app}\WinXplorer.exe"; Flags: nowait runasoriginaluser; Check: Relaunch
 
 [UninstallRun]
-; folders go back to Windows Explorer, archive menu entries are removed (settings in %LOCALAPPDATA%\JKapps\WinXplorer stay)
+; folders go back to Windows Explorer, everything WinXplorer put into the registry and the Start menu is removed
 Filename: "{app}\WinXplorer.exe"; Parameters: "--unregister"; RunOnceId: "WinXplorerUnregister"; Flags: waituntilterminated
+#endif
 
 [Code]
 // WinXplorer keeps a small file per open window (…\JKapps\WinXplorer\windows\<process>.txt): one line per tab,
 // "*" in front of the tab on top, then the tab's name, a tab character and its folder.
 function DataDir: String;
 begin
-  Result := ExpandConstant('{localappdata}\JKapps\WinXplorer');
+  Result := ExpandConstant('{localappdata}\JKapps\{#App}');
 end;
 
 function HasWindowsToRestore: Boolean;
 begin
   Result := FileExists(DataDir + '\restore.txt');
+end;
+
+function Relaunch: Boolean;
+begin
+  Result := WizardSilent and (Pos('/NORUN', UpperCase(GetCmdTail)) = 0) and not HasWindowsToRestore;
 end;
 
 function OpenWindowsText(Space, NewLine: String): String;
@@ -162,14 +189,14 @@ end;
 
 // Each window may have a search-index helper running (WinXplorer.exe --build-index …). It has no window, so Windows
 // can't ask it to close, and then the open windows weren't all closed (and remembered) before the update. Stop the
-// helpers first – they only build the search index, which WinXplorer simply builds again later.
+// helpers first – they only build the search index (built again later) or read a phone (--device-helper).
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
   Result := '';
   Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -NonInteractive -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq ''WinXplorer.exe'' -and $_.CommandLine -like ''*--build-index*'' } | Invoke-CimMethod -Name Terminate | Out-Null"',
+    '-NoProfile -NonInteractive -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq ''WinXplorer.exe'' -and ($_.CommandLine -like ''*--build-index*'' -or $_.CommandLine -like ''*--device-helper*'') } | Invoke-CimMethod -Name Terminate | Out-Null"',
     '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
@@ -190,4 +217,30 @@ begin
   finally
     FindClose(FindRec);
   end;
+end;
+
+// ---- uninstalling leaves nothing behind ----
+// WinXplorer running from this folder is closed first (politely, then for good), or its files and settings would stay
+function InitializeUninstall: Boolean;
+var
+  Code: Integer;
+begin
+  Result := True;
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -WindowStyle Hidden -Command "$p = Get-Process WinXplorer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq ''' + ExpandConstant('{app}\WinXplorer.exe') + ''' }; ' +
+    'if ($p) { $p | ForEach-Object { [void]$_.CloseMainWindow() }; $p | Wait-Process -Timeout 4 -ErrorAction SilentlyContinue; $p | Where-Object { -not $_.HasExited } | Stop-Process -Force; Start-Sleep -Milliseconds 500 }"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+// settings, search index, icons and temporary files; the JKapps folder too when no other JKapps program uses it.
+// The user's own files (and the view.wxv files in their folders) are never touched.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep <> usPostUninstall then Exit;
+  DelTree(DataDir, True, True, True);
+  RemoveDir(ExpandConstant('{localappdata}\JKapps'));
+#ifndef TestName
+  DelTree(ExpandConstant('{%TEMP}\WinXplorer'), True, True, True);
+  DelTree(ExpandConstant('{%TEMP}\WinXplorer-update'), True, True, True);
+#endif
 end;

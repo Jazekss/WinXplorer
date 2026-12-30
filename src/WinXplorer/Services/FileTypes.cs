@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace WinXplorer.Services
 {
@@ -68,48 +69,83 @@ namespace WinXplorer.Services
             return !NotText.Contains(ext) && !Archive.Contains(ext) && !Executable.Contains(ext) && !DiskImage.Contains(ext);
         }
 
-        /// <summary>
-        /// Formats Windows decodes only with free Microsoft Store extensions: the extension's name key and Store link(s).
-        /// HEIC photos need two – HEIF Image Extensions and HEVC Video Extensions from Device Manufacturer.
-        /// </summary>
-        public static (string nameKey, string[] storeIds)? MissingCodec(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+        /// <summary>A Microsoft Store package Windows needs for a format: its name, Store id and package name.</summary>
+        public sealed record StorePackage(string Name, string Id, string Package, bool Paid = false)
         {
-            ".heic" or ".heif" or ".hif" => ("CodecHeic", new[] { "9PMMSR1CGPWG", "9N4WGH0Z6VHQ" }),
-            ".avif" => ("CodecAvif", new[] { "9MVZQVXJBQ9V" }),
-            ".webp" => ("CodecWebp", new[] { "9PG2DK419DRG" }),
-            ".dng" or ".cr2" or ".cr3" or ".nef" or ".arw" or ".orf" or ".rw2" or ".raf" or ".pef" or ".srw" => ("CodecRaw", new[] { "9NCTDW2W1BH8" }),
-            _ => null,
-        };
+            /// <summary>Button text: "Get “AV1 Video Extension” (Microsoft Store)".</summary>
+            public string GetText => Loc.F(Paid ? "StoreGetPaid" : "StoreGet", Name);
+        }
+
+        public static readonly StorePackage
+            PkgHeif = new("HEIF Image Extension", "9PMMSR1CGPWG", "Microsoft.HEIFImageExtension"),
+            // the free HEVC package is only given to some PCs (by their maker); everybody else gets the one that costs about 1 €
+            PkgHevc = new("HEVC Video Extensions from Device Manufacturer", "9N4WGH0Z6VHQ", "Microsoft.HEVCVideoExtension"),
+            PkgHevcPaid = new("HEVC Video Extensions", "9NMZLZ57R3T7", "Microsoft.HEVCVideoExtension", true),
+            PkgAv1 = new("AV1 Video Extension", "9MVZQVXJBQ9V", "Microsoft.AV1VideoExtension"),
+            PkgVp9 = new("VP9 Video Extensions", "9N4D0MSMP0PT", "Microsoft.VP9VideoExtensions"),
+            PkgMpeg2 = new("MPEG-2 Video Extension", "9N95Q1ZZPMH4", "Microsoft.MPEG2VideoExtension"),
+            PkgWebMedia = new("Web Media Extensions", "9N5TDP8VCMHS", "Microsoft.WebMediaExtensions"),
+            PkgWebp = new("WebP Image Extension", "9PG2DK419DRG", "Microsoft.WebpImageExtension"),
+            PkgRaw = new("Raw Image Extension", "9NCTDW2W1BH8", "Microsoft.RawImageExtension"),
+            PkgJxl = new("JPEG XL Image Extension", "9MZPRTH5C0TB", "Microsoft.JPEG-XLImageExtension");
+
+        /// <summary>Is it installed for this user? (read fresh every time: it may have just been added)</summary>
+        public static bool Installed(StorePackage p)
+        {
+            if (AppState.Test("WINXPLORER_NOCODECS") != null) return false;   // tests: a PC without any
+            try
+            {
+                using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages");
+                return k != null && k.GetSubKeyNames().Any(n => n.StartsWith(p.Package, StringComparison.OrdinalIgnoreCase));
+            }
+            catch { return false; }
+        }
+
+        /// <summary>Store packages this PC lacks for a picture that couldn't be shown; empty when none would help.</summary>
+        public static List<StorePackage> MissingForImage(string path) => (Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".heic" or ".heif" or ".hif" => new[] { PkgHeif, PkgHevc, PkgHevcPaid },
+            ".avif" => new[] { PkgHeif, PkgAv1 },
+            ".webp" => new[] { PkgWebp },
+            ".jxl" => new[] { PkgJxl },
+            ".dng" or ".cr2" or ".cr3" or ".crw" or ".nef" or ".nrw" or ".arw" or ".srf" or ".sr2" or ".orf" or ".rw2" or ".raf" or ".pef" or ".srw"
+                or ".3fr" or ".kdc" or ".mrw" or ".erf" or ".x3f" => new[] { PkgRaw },
+            _ => Array.Empty<StorePackage>(),
+        }).Where(p => !Installed(p)).ToList();
 
         /// <summary>
-        /// A video whose picture Windows can't decode (sound plays, no image): sniffs the codec tag in the container
-        /// and returns the free Store extension that adds it.
+        /// Store packages this PC lacks for a video or sound that doesn't play (or plays without its picture): looks for the
+        /// codec's tag in the file, then goes by the kind of file. Empty when no package would help.
         /// </summary>
-        public static (string name, string storeId)? MissingVideoCodec(string path)
+        public static List<StorePackage> MissingForMedia(string path)
         {
+            var need = new List<StorePackage>();
+            void Need(params StorePackage[] ps) { foreach (var p in ps) if (!need.Contains(p)) need.Add(p); }
             try
             {
                 using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                var tags = new (string tag, string name, string id)[]
-                {
-                    ("hvc1", "HEVC Video Extensions from Device Manufacturer", "9N4WGH0Z6VHQ"), ("hev1", "HEVC Video Extensions from Device Manufacturer", "9N4WGH0Z6VHQ"),
-                    ("V_MPEGH/ISO/HEVC", "HEVC Video Extensions from Device Manufacturer", "9N4WGH0Z6VHQ"),
-                    ("av01", "AV1 Video Extension", "9MVZQVXJBQ9V"), ("V_AV1", "AV1 Video Extension", "9MVZQVXJBQ9V"),
-                    ("vp09", "VP9 Video Extensions", "9N4D0MSMP0PT"), ("V_VP9", "VP9 Video Extensions", "9N4D0MSMP0PT"),
-                    ("mpg2", "MPEG-2 Video Extension", "9N95Q1ZZPMH4"),
-                };
                 const int chunk = 4 << 20;
                 foreach (var start in new[] { 0L, Math.Max(0, fs.Length - chunk) })
                 {
                     fs.Position = start;
                     var buf = new byte[(int)Math.Min(chunk, fs.Length - start)];
-                    int n = fs.Read(buf, 0, buf.Length);
-                    var text = System.Text.Encoding.ASCII.GetString(buf, 0, n);
-                    foreach (var t in tags) if (text.Contains(t.tag, StringComparison.Ordinal)) return (t.name, t.id);
+                    int n = fs.ReadAtLeast(buf, buf.Length, false);
+                    var text = System.Text.Encoding.Latin1.GetString(buf, 0, n);
+                    bool Has(params string[] tags) => tags.Any(t => text.Contains(t, StringComparison.Ordinal));
+                    if (Has("hvc1", "hev1", "V_MPEGH/ISO/HEVC")) Need(PkgHevc, PkgHevcPaid);
+                    else if (Has("av01", "V_AV1")) Need(PkgAv1);
+                    else if (Has("vp09", "V_VP9")) Need(PkgVp9);
+                    else if (Has("mpg2", "V_MPEG2")) Need(PkgMpeg2);
+                    if (need.Count > 0) break;
                 }
             }
             catch { }
-            return null;
+            switch (Path.GetExtension(path).ToLowerInvariant())
+            {
+                case ".webm" or ".ogg" or ".oga" or ".opus": Need(PkgWebMedia); break;   // VP8, Theora, Vorbis, Opus
+                case ".mpg" or ".mpeg" or ".m2ts" or ".mts" or ".ts" when need.Count == 0: Need(PkgMpeg2); break;
+            }
+            return need.Where(p => !Installed(p)).ToList();
         }
 
         private static bool? _wmp;

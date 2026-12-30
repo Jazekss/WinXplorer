@@ -163,6 +163,32 @@ namespace WinXplorer.Views
             _tick.Tick += (_, _) => UpdateTime();
             Media.MediaOpened += OnOpened;
             Media.MediaEnded += OnEnded;
+            Media.MediaFailed += (_, _) => { if (Path != null) ShowNotice(Loc.T("MediaCantPlay")); };
+            Notice.Child = _noticeBody;
+        }
+
+        /// <summary>Why a video doesn't play (or has no picture) and the Store package that helps; the page puts it over the video.</summary>
+        public Border Notice { get; } = new()
+        {
+            Background = new SolidColorBrush(Color.FromArgb(0xC8, 0x20, 0x20, 0x20)), CornerRadius = new CornerRadius(8), Padding = new Thickness(22, 16, 22, 16), MaxWidth = 520,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed,
+        };
+        private readonly StackPanel _noticeBody = new();
+
+        private void ShowNotice(string text)
+        {
+            var need = FileTypes.MissingForMedia(Path);
+            _noticeBody.Children.Clear();
+            _noticeBody.Children.Add(new TextBlock { Text = need.Count > 0 && !Media.HasAudio ? Loc.T("CodecNeeded") : text, Foreground = Brushes.White, FontSize = 14, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
+            foreach (var n in need)
+            {
+                var b = new Button { Content = n.GetText, Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Focusable = false };
+                b.SetResourceReference(StyleProperty, "AccentBtn");
+                b.Click += (_, _) => FileTypes.OpenStore(n.Id);
+                _noticeBody.Children.Add(b);
+            }
+            SetPlaying(false);
+            Notice.Visibility = Visibility.Visible;
         }
 
         private void UpdateSound()
@@ -175,6 +201,7 @@ namespace WinXplorer.Views
         {
             Close();
             Path = path;
+            Notice.Visibility = Visibility.Collapsed;
             _autoPlay = autoPlay; _askResume = askResume; _startAt = startAt;
             Media.IsMuted = Muted;
             Media.Volume = Volume;
@@ -188,6 +215,7 @@ namespace WinXplorer.Views
         private void OnOpened(object sender, RoutedEventArgs e)
         {
             if (Media.Source == null) return;
+            if (!Media.HasVideo && Path != null) ShowNotice(Loc.T("VideoNoCodec"));
             _seek.Maximum = Math.Max(1, Media.NaturalDuration.HasTimeSpan ? Media.NaturalDuration.TimeSpan.TotalSeconds : 1);
             if (_startAt is TimeSpan at) { Media.Position = at; _startAt = null; }
             else if (_askResume && Path != null && VideoResume.Resume(Path) is TimeSpan pos)
@@ -261,6 +289,7 @@ namespace WinXplorer.Views
             _playGlyph.Text = "";
             if (Media.Source != null) { try { Media.Stop(); Media.Close(); } catch { } Media.Source = null; }
             Path = null;
+            Notice.Visibility = Visibility.Collapsed;
             _time.Text = "";
             _seek.Value = 0;
         }

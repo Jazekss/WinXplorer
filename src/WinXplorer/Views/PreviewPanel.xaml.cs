@@ -241,7 +241,7 @@ namespace WinXplorer.Views
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal };
             sp.Children.Add(new TextBlock { Text = glyph, Style = (Style)FindResource("Glyph"), FontSize = 13 });
-            sp.Children.Add(new TextBlock { Text = text, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            sp.Children.Add(new TextBlock { Text = text, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = Math.Max(120, Actions.ActualWidth - 44) });
             var b = new Button { Content = sp, Style = (Style)FindResource("IconBtn"), Margin = new Thickness(0, 0, 2, 2) };
             b.Click += (_, _) => a();
             Actions.Children.Add(b);
@@ -499,15 +499,7 @@ namespace WinXplorer.Views
                 {
                     ShowMessage(Loc.T("NoCodec"), "");
                     // this PC lacks Microsoft's free decoder: one click to its Store page
-                    if (FileTypes.MissingCodec(path) is { } codec)
-                    {
-                        Message.Text = Loc.F("CodecMissing", Loc.T(codec.nameKey));
-                        for (int i = 0; i < codec.storeIds.Length; i++)
-                        {
-                            var sid = codec.storeIds[i];
-                            AddAction("", Loc.T("GetCodec") + (codec.storeIds.Length > 1 ? $" ({i + 1})" : ""), () => FileTypes.OpenStore(sid));
-                        }
-                    }
+                    if (FileTypes.MissingForImage(path) is { Count: > 0 } need) OfferPackages(Loc.T("CodecNeeded"), need, "\uE91B");
                     return;
                 }
                 SetImage(img, true);
@@ -816,9 +808,7 @@ namespace WinXplorer.Views
             {
                 // sound plays but the picture can't be decoded: name the missing codec, with its Store link
                 StopMedia();
-                var miss = FileTypes.MissingVideoCodec(vp);
-                ShowMessage(Loc.T("VideoNoCodec") + (miss is { } m ? "\n" + m.name : ""), "");
-                if (miss is { } m2) AddAction("", Loc.T("GetCodec"), () => FileTypes.OpenStore(m2.storeId));
+                OfferPackages(Loc.T("VideoNoCodec"), FileTypes.MissingForMedia(vp), "\uE8D6");
                 return;
             }
             // left off half way last time: offer to go on (not in the hover popup)
@@ -847,7 +837,32 @@ namespace WinXplorer.Views
         private void Media_Failed(object sender, ExceptionRoutedEventArgs e)
         {
             if (ShowMediaSetupHint()) return;
-            ShowMessage(Loc.T("NoCodec") + "\n" + e.ErrorException?.Message, "\uE8D6");
+            var need = Media.Source?.LocalPath is { } p ? FileTypes.MissingForMedia(p) : new();
+            if (need.Count > 0) OfferPackages(Loc.T("CodecNeeded"), need, "\uE8D6");
+            else ShowMessage(Loc.T("MediaCantPlay") + "\n" + e.ErrorException?.Message, "\uE8D6");
+        }
+
+        private string _awaitingPackage;
+        private int _offered;
+
+        /// <summary>Says which Microsoft Store packages the file needs, with a button for each that opens its Store page.</summary>
+        private void OfferPackages(string text, List<FileTypes.StorePackage> need, string glyph)
+        {
+            ShowMessage(text, glyph);
+            _offered = need.Count;
+            foreach (var n in need)
+                AddAction("\uE719", n.GetText, () => { _awaitingPackage = _item?.FullPath; FileTypes.OpenStore(n.Id); });
+        }
+
+        /// <summary>Back in WinXplorer from the Store: the file is tried again, so the preview appears without clicking away.</summary>
+        public void RetryAfterStore(PaneViewModel pane)
+        {
+            if (_awaitingPackage == null || _item == null || _item.FullPath != _awaitingPackage) { _awaitingPackage = null; return; }
+            bool image = FileTypes.Kind(_awaitingPackage) == PreviewKind.Image;
+            var left = image ? FileTypes.MissingForImage(_awaitingPackage) : FileTypes.MissingForMedia(_awaitingPackage);
+            if (Actions.Children.Count > 0 && left.Count >= _offered) return;   // nothing installed yet
+            _awaitingPackage = null;
+            Show(_item, pane);
         }
 
         /// <summary>

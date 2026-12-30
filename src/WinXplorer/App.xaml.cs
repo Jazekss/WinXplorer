@@ -108,6 +108,27 @@ namespace WinXplorer
                 return;
             }
 
+            // reads phones for the file manager, so a phone that stops answering can't take WinXplorer with it
+            if (e.Args.Length == 2 && e.Args[0] == "--device-helper")
+            {
+                SessionEnding += (_, _) => Environment.Exit(0);
+                var t = new System.Threading.Thread(() =>
+                {
+                    try { DeviceHelper.RunHelper(); } catch { }
+                    Environment.Exit(0);
+                }) { IsBackground = true, Name = "Devices" };
+                t.SetApartmentState(System.Threading.ApartmentState.STA);
+                t.Start();
+                // never outlives the WinXplorer that started it, not even while a phone keeps it waiting
+                if (int.TryParse(e.Args[1], out var parent))
+                    new System.Threading.Thread(() =>
+                    {
+                        try { System.Diagnostics.Process.GetProcessById(parent).WaitForExit(); } catch { }
+                        System.Diagnostics.Process.GetCurrentProcess().Kill();
+                    }) { IsBackground = true, Name = "Parent" }.Start();
+                return;
+            }
+
             if (e.Args.Length == 1 && e.Args[0] == "--warmup")
             {
                 // installer: read every DLL of the app once (antivirus scans and the disk cache), then quit
@@ -147,6 +168,8 @@ namespace WinXplorer
                 DefaultFileManager.Apply(false);
                 Associations.Apply(false);
                 Associations.ApplyViewFiles(false);
+                Associations.RemoveLeftovers();
+                StartMenu.RemoveAll();
                 Shutdown();
                 return;
             }
@@ -170,6 +193,7 @@ namespace WinXplorer
             MainWindow = win;
             win.Show();
             Services.UpdateCheck.Start();
+            Exit += (_, _) => Services.UpdateCheck.ApplyPending();
             SearchIndex.Start();
             ExplorerWatch.Start();
             new System.Threading.Thread(() =>

@@ -24,6 +24,12 @@ namespace WinXplorer.Services
         /// <summary>Added from here and still there.</summary>
         public static bool Has(string path) => KeyOf(path) is { } k && File.Exists(Added[k]);
 
+        /// <summary>The uninstaller: the shortcuts made from here go too.</summary>
+        public static void RemoveAll()
+        {
+            foreach (var lnk in Added.Values.ToList()) try { File.Delete(lnk); } catch { }
+        }
+
         public static void Toggle(string path)
         {
             try

@@ -20,10 +20,13 @@ namespace WinXplorer.Views
         private void BuildSystem()
         {
             _page.Children.Add(Dim(Loc.T("SysIntro")).With(t => t.Margin = new Thickness(0, 0, 0, 6)));
-            var packages = InstalledPackages();
-            bool Pkg(string prefix) => packages.Any(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
             var sys = Environment.GetFolderPath(Environment.SpecialFolder.System);
-            void Store(string id) => FileTypes.OpenStore(id);
+            // a Store package: installed, or a button to its page
+            void Pkg(string glyph, string title, string desc, params FileTypes.StorePackage[] any)
+            {
+                bool ok = any.Any(FileTypes.Installed);
+                Check(glyph, title, desc, ok, false, any[0].Paid ? any[0].GetText : Loc.T("GetCodec"), () => FileTypes.OpenStore(any[0].Id));
+            }
             void Optional() => FileOps.OpenUrl("ms-settings:optionalfeatures");
 
             Header(Loc.T("SysWindows"));
@@ -36,16 +39,18 @@ namespace WinXplorer.Views
             Check("", "Media Foundation", mf ? Loc.T("SysMfOk") : Loc.T("MediaNoFeaturePack"), mf, true, Loc.T("OpenOptionalFeatures"), Optional);
             bool wmp = FileTypes.MediaPlayerAvailable();
             Check("", "Windows Media Player Legacy", wmp ? Loc.T("SysWmpOk") : Loc.T("MediaNoWmp"), wmp, true, Loc.T("OpenOptionalFeatures"), Optional);
-            Check("", "HEVC Video Extensions (H.265)", Loc.T("SysHevc"), Pkg("Microsoft.HEVCVideoExtension"), false, Loc.T("GetCodec"), () => Store("9N4WGH0Z6VHQ"));
-            Check("", "AV1 Video Extension", Loc.T("SysAv1"), Pkg("Microsoft.AV1VideoExtension"), false, Loc.T("GetCodec"), () => Store("9MVZQVXJBQ9V"));
-            Check("", "Web Media Extensions / VP9", Loc.T("SysWebMedia"), Pkg("Microsoft.WebMediaExtensions") || Pkg("Microsoft.VP9VideoExtensions"), false, Loc.T("GetCodec"), () => Store("9N5TDP8VCMHS"));
+            Pkg("", "HEVC Video Extensions (H.265)", Loc.T("SysHevc"), FileTypes.PkgHevcPaid, FileTypes.PkgHevc);
+            Pkg("", "AV1 Video Extension", Loc.T("SysAv1"), FileTypes.PkgAv1);
+            Pkg("", "Web Media Extensions", Loc.T("SysWebMedia"), FileTypes.PkgWebMedia);
+            Pkg("", "VP9 Video Extensions", Loc.T("SysVp9"), FileTypes.PkgVp9);
+            Pkg("", "MPEG-2 Video Extension", Loc.T("SysMpeg2"), FileTypes.PkgMpeg2);
 
             Header(Loc.T("SysPictures"));
             bool heif = NativeLibrary.TryLoad(Path.Combine(AppContext.BaseDirectory, "libheif.dll"), out var h);
             if (heif) NativeLibrary.Free(h);
             Check("", "HEIC / HEIF / AVIF", heif ? Loc.T("SysHeifOk") : Loc.T("SysHeifMissing"), heif, true, null, null);
-            Check("", "WebP Image Extensions", Loc.T("SysWebp"), Pkg("Microsoft.WebpImageExtension"), false, Loc.T("GetCodec"), () => Store("9PG2DK419DRG"));
-            Check("", "Raw Image Extension", Loc.T("SysRaw"), Pkg("Microsoft.RawImageExtension"), false, Loc.T("GetCodec"), () => Store("9NCTDW2W1BH8"));
+            Pkg("", "WebP Image Extension", Loc.T("SysWebp"), FileTypes.PkgWebp);
+            Pkg("", "Raw Image Extension", Loc.T("SysRaw"), FileTypes.PkgRaw);
 
             Header(Loc.T("SysDocuments"));
             Check("", "PDF", Loc.T("SysPdfOk"), true, true, null, null);
@@ -86,17 +91,6 @@ namespace WinXplorer.Views
             badge.Child = t;
             right.Children.Add(badge);
             Card(glyph, title, desc, right);
-        }
-
-        /// <summary>Store apps installed for this user (package family names), e.g. Microsoft.HEVCVideoExtension.</summary>
-        private static List<string> InstalledPackages()
-        {
-            try
-            {
-                using var k = Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages");
-                return k?.GetSubKeyNames().ToList() ?? new List<string>();
-            }
-            catch { return new List<string>(); }
         }
 
         private static (string product, string edition, string build) WindowsInfo()
