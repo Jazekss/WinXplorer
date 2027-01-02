@@ -165,7 +165,7 @@
                          SelectionMode="Extended" IsTextSearchEnabled="True" TextSearch.TextPath="Name" AllowDrop="True"
                          ItemContainerStyle="{StaticResource TileItem}" Padding="6,7"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
                          VirtualizingPanel.CacheLengthUnit="Page" VirtualizingPanel.CacheLength="1" VirtualizingPanel.ScrollUnit="Pixel"
                          FocusVisualStyle="{x:Null}">
                     <ListBox.ItemsPanel>
@@ -186,8 +186,9 @@
                                 </DataTemplate>
                             </GroupStyle.HeaderTemplate>
                             <GroupStyle.Panel>
+                                <!-- stacks the groups; the icons inside a group are laid out by ItemsPanel above -->
                                 <ItemsPanelTemplate>
-                                    <WrapPanel/>
+                                    <VirtualizingStackPanel/>
                                 </ItemsPanelTemplate>
                             </GroupStyle.Panel>
                         </GroupStyle>

@@ -20,6 +20,7 @@ Control Panel and Recycle Bin stay with Windows. Switch it off – or uninstall 
 
 ## What's new in 0.2
 
+- **0.2.12: big folders without freezing** – a folder with thousands of files opens as icons at once (10,000 files froze the window for almost 9 seconds), and many files appearing in an open folder no longer stop it for seconds. Icons grouped by date stand side by side under each heading, not in one long column, and a grouped view stays at the file you were looking at
 - **0.2.11: phones that always open** – a phone is read by a small helper process, so its folders show also after *File transfer* is switched on or the cable is plugged in again, and by themselves, without Refresh; big photo folders fill in while they load. A locked phone says what to do
 - **0.2.11: missing Microsoft packages** – a picture or video Windows can't show names the package it needs, with a button to its Microsoft Store page (side panel, viewer, picture & video view, full screen)
 - **0.2.11: updates in the background** – the new version downloads while you work, then WinXplorer only restarts with its windows and tabs (now, or when you close it). Uninstalling removes the settings, search index and registry entries too

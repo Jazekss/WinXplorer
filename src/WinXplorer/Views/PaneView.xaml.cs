@@ -195,6 +195,7 @@ namespace WinXplorer.Views
         private void BindItems()
         {
             if (_watchedItems?.Source != null) _watchedItems.Source.CollectionChanged -= ItemsChanged;
+            if (_watchedItems?.Source is FileCollection was) was.Replacing -= ItemsReplacing;
             var active = Current;
             bool hadFocus = false;
             foreach (var other in new ListBox[] { List, Tiles, Drives })
@@ -207,10 +208,15 @@ namespace WinXplorer.Views
             active.Visibility = Visibility.Visible;
             // small icons are grouped too: the groups are stacked, each one wraps its icons (bigger icons stay ungrouped – too heavy)
             bool groupTiles = active == Tiles && _vm.GroupByDate && !_vm.IsThisPC && CanGroupTiles;
-            _tilesPanel ??= Tiles.ItemsPanel;
             _tilesGrouped = groupTiles;
-            var wantPanel = groupTiles ? StackedGroups : _tilesPanel;
-            if (Tiles.ItemsPanel != wantPanel) { Tiles.ItemsSource = null; Tiles.ItemsPanel = wantPanel; }
+            // the group style is there only while the icons are grouped: WPF uses its panel for ungrouped icons too
+            // (they would stand in one column, or with a plain WrapPanel all be built at once: 10 000 files froze the window for 8 s)
+            _tilesGroupStyle ??= Tiles.GroupStyle.FirstOrDefault();
+            if (groupTiles != Tiles.GroupStyle.Count > 0)
+            {
+                Tiles.ItemsSource = null;
+                if (groupTiles) Tiles.GroupStyle.Add(_tilesGroupStyle); else Tiles.GroupStyle.Clear();
+            }
             if ((active == List || groupTiles) && _vm.GroupByDate && !_vm.IsThisPC)
             {
                 // Today / Yesterday / … headings (items are already sorted group by group)
@@ -220,12 +226,71 @@ namespace WinXplorer.Views
             }
             else active.ItemsSource = _vm.Items;
             _vm.Items.CollectionChanged += ItemsChanged;
+            if (_vm.Items is FileCollection now) now.Replacing += ItemsReplacing;
             _watchedItems = new ObservableCollectionWatcher { Source = _vm.Items };
             UpdateEmpty();
             if (hadFocus) FocusList();
         }
 
-        private void ItemsChanged(object sender, NotifyCollectionChangedEventArgs e) => UpdateEmpty();
+        private void ItemsChanged(object sender, NotifyCollectionChangedEventArgs e)
+        {
+            UpdateEmpty();
+            if (e.Action != NotifyCollectionChangedAction.Reset) return;
+            // the whole list was replaced and its rows are made anew: give the keyboard focus back
+            bool focus = Current.IsKeyboardFocusWithin;
+            RestoreTopRow();
+            if (focus) FocusList();
+        }
+
+        // A list grouped by date only guesses the height of the rows it doesn't show, so after the whole list is replaced
+        // the same scroll offset shows other files: the row on top is remembered instead. (Ungrouped lists stay by themselves.)
+        private int _topIndex = -1;
+        private string _topPath;
+        private double _topY;
+
+        private void ItemsReplacing()
+        {
+            _topIndex = -1;
+            var lb = Current;
+            if (!lb.IsGrouping || !lb.IsVisible || FindScrollViewer(lb) is not { VerticalOffset: > 0 } sv) return;
+            ListBoxItem top = null;
+            foreach (var c in Rows(sv))
+            {
+                double y = c.TranslatePoint(new Point(), sv).Y;
+                if (y < 0 || top != null && y >= _topY) continue;
+                top = c; _topY = y;
+            }
+            if (top?.DataContext is FileItem f) { _topIndex = _vm.Items.IndexOf(f); _topPath = f.FullPath; }
+        }
+
+        private void RestoreTopRow()
+        {
+            int index = _topIndex;
+            _topIndex = -1;
+            var lb = Current;
+            if (index < 0 || lb.Items.Count == 0 || FindScrollViewer(lb) is not { } sv) return;
+            // the same file stays on top; if it is gone, the one now in its place
+            var item = _vm.Items.FirstOrDefault(i => string.Equals(i.FullPath, _topPath, StringComparison.OrdinalIgnoreCase)) ?? _vm.Items[Math.Min(index, _vm.Items.Count - 1)];
+            for (int i = 0; i < 6; i++)
+            {
+                lb.UpdateLayout();
+                var row = Rows(sv).FirstOrDefault(c => c.DataContext == item);
+                if (row == null) { lb.ScrollIntoView(item); continue; }
+                double off = row.TranslatePoint(new Point(), sv).Y - _topY;
+                if (Math.Abs(off) < 1) return;
+                sv.ScrollToVerticalOffset(sv.VerticalOffset + off);
+            }
+        }
+
+        private static IEnumerable<ListBoxItem> Rows(DependencyObject d)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+            {
+                var c = VisualTreeHelper.GetChild(d, i);
+                if (c is ListBoxItem row) { if (row.IsVisible) yield return row; }
+                else foreach (var r in Rows(c)) yield return r;
+            }
+        }
 
         /// <summary>Largest icon size that is always grouped by date (Small icons).</summary>
         public const int GroupMaxIcon = 64;
@@ -234,11 +299,8 @@ namespace WinXplorer.Views
         /// ungrouped at big sizes to keep them fast.
         /// </summary>
         private bool CanGroupTiles => _vm.IconSize <= GroupMaxIcon || _vm.Items.Count <= 2500;
-        private ItemsPanelTemplate _tilesPanel;
+        private GroupStyle _tilesGroupStyle;
         private bool _tilesGrouped;
-        private static ItemsPanelTemplate _stacked;
-        private static ItemsPanelTemplate StackedGroups => _stacked ??= (ItemsPanelTemplate)System.Windows.Markup.XamlReader.Parse(
-            "<ItemsPanelTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><VirtualizingStackPanel/></ItemsPanelTemplate>");
 
         private void UpdateEmpty()
         {

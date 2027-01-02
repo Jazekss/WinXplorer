@@ -162,7 +162,7 @@ namespace WinXplorer.ViewModels
         /// <summary>Showing the inside of an archive (read-only).</summary>
         public bool InArchive { get; private set; }
 
-        private ObservableCollection<FileItem> _items = new();
+        private ObservableCollection<FileItem> _items = new FileCollection();
         public ObservableCollection<FileItem> Items
         {
             get => _items;
@@ -580,13 +580,29 @@ namespace WinXplorer.ViewModels
         {
             if (_isRecursive) return;
             var keep = keepSelection ? _selected.Select(s => s.FullPath).ToList() : null;
-            Items = new ObservableCollection<FileItem>(ComputeView());
+            Items = new FileCollection(ComputeView());
             UpdateStatus();
             if (keep != null && keep.Count > 0) RequestSelect?.Invoke(keep, false);
         }
 
         private static bool Same(FileItem a, FileItem b) =>
             a.Size == b.Size && a.Modified == b.Modified && a.Attributes == b.Attributes && a.TotalSize == b.TotalSize && a.Name == b.Name;
+
+        /// <summary>More changes than this are shown in one go: one by one they froze the window for seconds in a big folder.</summary>
+        private const int MaxSingleChanges = 50;
+
+        /// <summary>
+        /// Shows the whole new list at once. Files that did not change keep their own FileItem, so the selection,
+        /// thumbnails and scroll position stay.
+        /// </summary>
+        private void ReplaceItems(FileItem[] target, Dictionary<string, FileItem> have)
+        {
+            for (int j = 0; j < target.Length; j++)
+                if (have.TryGetValue(target[j].FullPath, out var old) && Same(old, target[j])) target[j] = old;
+            if (_items is FileCollection c) c.ReplaceAll(target);
+            else Items = new FileCollection(target);
+            UpdateStatus();
+        }
 
         /// <summary>Brings Items in line with _all without replacing the collection. Returns true if anything changed.</summary>
         private bool MergeView()
@@ -596,6 +612,13 @@ namespace WinXplorer.ViewModels
             var items = _items;
             var want = new Dictionary<string, FileItem>(target.Length, StringComparer.OrdinalIgnoreCase);
             foreach (var t in target) want[t.FullPath] = t;
+            var have = new Dictionary<string, FileItem>(items.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var i in items) have[i.FullPath] = i;
+            int changes = 0;
+            foreach (var t in target) if (!have.ContainsKey(t.FullPath)) changes++;
+            foreach (var i in items) if (!want.ContainsKey(i.FullPath)) changes++;
+            if (changes > MaxSingleChanges) { ReplaceItems(target, have); return true; }
+
             bool changed = false;
             for (int k = items.Count - 1; k >= 0; k--)
                 if (!want.ContainsKey(items[k].FullPath)) { items.RemoveAt(k); changed = true; }
@@ -604,12 +627,16 @@ namespace WinXplorer.ViewModels
                 var t = target[j];
                 if (j < items.Count && string.Equals(items[j].FullPath, t.FullPath, StringComparison.OrdinalIgnoreCase))
                 {
-                    if (!Same(items[j], t)) { items[j] = t; changed = true; }
+                    if (Same(items[j], t)) continue;
+                    if (++changes > MaxSingleChanges) { ReplaceItems(target, have); return true; }
+                    items[j] = t; changed = true;
                     continue;
                 }
+                bool moved = have.ContainsKey(t.FullPath);
+                if (moved && ++changes > MaxSingleChanges) { ReplaceItems(target, have); return true; }
                 // moved (sort key changed) or new
                 int at = -1;
-                for (int k = j + 1; k < items.Count; k++)
+                for (int k = j + 1; moved && k < items.Count; k++)
                     if (string.Equals(items[k].FullPath, t.FullPath, StringComparison.OrdinalIgnoreCase)) { at = k; break; }
                 if (at >= 0) items.RemoveAt(at);
                 items.Insert(j, t);
